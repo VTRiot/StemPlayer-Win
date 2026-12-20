@@ -1,0 +1,1113 @@
+{
+ "about": "M7-dict 段 1 が、基準のコミット 16eadb6 の版から抜いた物（直した後は作り直さない）",
+ "sources": {
+  "stemcore/__init__.py": "966579f9b2dff7cb8d0de8721939b846eeac162c5476d0c5aa6c372f28cb8a12",
+  "stemcore/cli.py": "a0a9586f3d1ecdc0ea54c19b0c7a517b320e21526fc8ffe0a24f871f0545ecc2",
+  "stemcore/config.py": "b06acb9ee8a22ee5fa61004a07ec7998d38150a9e6d318bb09ebd55133cf2fe8",
+  "stemcore/decode.py": "16df99d7eae919f5b64f268cc8209a6e9915b8fe446283d1f8a448eba66abe0f",
+  "stemcore/errors.py": "04fa237b86db1ba3978e44a1b20e248388dc3a719bd993c76d84d637ebbea435",
+  "stemcore/netguard.py": "9a84b287513599bd4ddc421c50f7adbb32160aa5c94d5b27137173cc5e37ed0d",
+  "stemcore/progress.py": "d685c2bb2bdd89684ee4040a8eaf10033aa2bfaf2e1576eca5a48eac4b1711df",
+  "stemcore/separate.py": "c042db73120b11aaa8b2de22c2d70cd80cf97c9a729839cb3922cd6ea8869c12",
+  "stemcore/stemset.py": "93164500054e0f060869182b56728560c511d13cbba199b88a91d0f2e7f9b416",
+  "app/__init__.py": "40ef867d9fd17130bfe9efd91012b0266a241772916b9de192b18d1e76cc2ac4",
+  "app/jobs.py": "4ba004212d6b52cf8b7abf1697871efece7ab6777b940940e48d50fa82e4b5b4",
+  "app/main.py": "9d1539f38eae2a108b3f15885cffa13652438b39ce1909985998064c0047fcff",
+  "app/server.py": "104a9e709580c32b86119674f1603f3dc0f147bbc02dfa664f4bc329db464feb",
+  "app/winjob.py": "b0cf6095de916b1ccca182b7bcb72e06d5ab2b6ab61463927315eec9848efaa5",
+  "app/web/index.html": "7a86852f4c55d66430680b1fd7000eae49712fc7eb914aad97a0c10a6d3278eb",
+  "app/web/ui_core.js": "d19e93c4d93c735fb47f0d608655608df95c7564eb1339a8235917e04fade07c",
+  "app/web/ui.js": "83e641050ebf2ecba129ccf473e35d79c054827c3c93eb613d532c32b7cc4eee"
+ },
+ "py_literals": [
+  {
+   "file": "stemcore/cli.py",
+   "line": 21,
+   "scope": "<module>",
+   "text": "始めてよい"
+  },
+  {
+   "file": "stemcore/cli.py",
+   "line": 66,
+   "scope": "_cmd_separate",
+   "text": "（記録: "
+  },
+  {
+   "file": "stemcore/cli.py",
+   "line": 66,
+   "scope": "_cmd_separate",
+   "text": "）"
+  },
+  {
+   "file": "stemcore/cli.py",
+   "line": 90,
+   "scope": "_cmd_fetch_model",
+   "text": "重みを取得できませんでした: "
+  },
+  {
+   "file": "stemcore/cli.py",
+   "line": 97,
+   "scope": "build_parser",
+   "text": "曲（MP3・m4a・WAV）を 4 本に分ける"
+  },
+  {
+   "file": "stemcore/cli.py",
+   "line": 98,
+   "scope": "build_parser",
+   "text": "入力の曲（MP3・m4a・WAV）"
+  },
+  {
+   "file": "stemcore/cli.py",
+   "line": 99,
+   "scope": "build_parser",
+   "text": "結果のフォルダ"
+  },
+  {
+   "file": "stemcore/cli.py",
+   "line": 100,
+   "scope": "build_parser",
+   "text": "ジョブの番号"
+  },
+  {
+   "file": "stemcore/cli.py",
+   "line": 102,
+   "scope": "build_parser",
+   "text": "モデルの重みを取得する（外へ接続する唯一の命令）"
+  },
+  {
+   "file": "stemcore/decode.py",
+   "line": 67,
+   "scope": "decode_audio",
+   "text": "（時間切れ）"
+  },
+  {
+   "file": "stemcore/errors.py",
+   "line": 13,
+   "scope": "<module>",
+   "text": "ffmpeg が見つかりません。README の手順 2 を見てください"
+  },
+  {
+   "file": "stemcore/errors.py",
+   "line": 14,
+   "scope": "<module>",
+   "text": "この曲を読めませんでした（MP3・m4a・WAV のファイルを選んでください）"
+  },
+  {
+   "file": "stemcore/errors.py",
+   "line": 15,
+   "scope": "<module>",
+   "text": "曲が短すぎるか、音が入っていません"
+  },
+  {
+   "file": "stemcore/errors.py",
+   "line": 16,
+   "scope": "<module>",
+   "text": "分離の途中で外へ接続しようとしたので、止めました"
+  },
+  {
+   "file": "stemcore/errors.py",
+   "line": 17,
+   "scope": "<module>",
+   "text": "モデルのデータがありません。README の手順 4（`fetch-model`）を実行してください"
+  },
+  {
+   "file": "stemcore/errors.py",
+   "line": 18,
+   "scope": "<module>",
+   "text": "分離の結果が元の曲と合いませんでした"
+  },
+  {
+   "file": "stemcore/errors.py",
+   "line": 19,
+   "scope": "<module>",
+   "text": "分離の途中で失敗しました"
+  },
+  {
+   "file": "stemcore/progress.py",
+   "line": 12,
+   "scope": "<module>",
+   "text": "用意できた"
+  },
+  {
+   "file": "stemcore/progress.py",
+   "line": 16,
+   "scope": "<module>",
+   "text": "完了"
+  },
+  {
+   "file": "stemcore/progress.py",
+   "line": 17,
+   "scope": "<module>",
+   "text": "失敗"
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 53,
+   "scope": "verify_saved",
+   "text": "（"
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 53,
+   "scope": "verify_saved",
+   "text": ".wav の形式）"
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 58,
+   "scope": "verify_saved",
+   "text": "（"
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 58,
+   "scope": "verify_saved",
+   "text": ".wav を読み直せません）"
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 60,
+   "scope": "verify_saved",
+   "text": "（"
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 60,
+   "scope": "verify_saved",
+   "text": ".wav の長さ）"
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 62,
+   "scope": "verify_saved",
+   "text": "（"
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 62,
+   "scope": "verify_saved",
+   "text": ".wav に有限でない値）"
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 67,
+   "scope": "verify_saved",
+   "text": "（最大の差 "
+  },
+  {
+   "file": "stemcore/stemset.py",
+   "line": 67,
+   "scope": "verify_saved",
+   "text": "）"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 54,
+   "scope": "<module>",
+   "text": "分離を始められませんでした"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 55,
+   "scope": "<module>",
+   "text": "中止しました"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 56,
+   "scope": "<module>",
+   "text": "分離のプロセスが終わらなかったので、止めました"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 57,
+   "scope": "<module>",
+   "text": "分離の出力を最後まで読めませんでした"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 58,
+   "scope": "<module>",
+   "text": "分離の処理を止められませんでした。アプリを開き直してください"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 59,
+   "scope": "<module>",
+   "text": "分離の結果が不完全です"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 60,
+   "scope": "<module>",
+   "text": "MP3・m4a・WAV のファイルを選んでください"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 62,
+   "scope": "<module>",
+   "text": "読み込みが終わりませんでした"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 63,
+   "scope": "<module>",
+   "text": "読み込めませんでした"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 66,
+   "scope": "<module>",
+   "text": "曲を読み取っています"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 67,
+   "scope": "<module>",
+   "text": "分離しています"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 68,
+   "scope": "<module>",
+   "text": "書き出しています"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 69,
+   "scope": "<module>",
+   "text": "中止しています"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 70,
+   "scope": "<module>",
+   "text": "読み込んでいます"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 90,
+   "scope": "validate_result.bad",
+   "text": "（"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 90,
+   "scope": "validate_result.bad",
+   "text": "）"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 95,
+   "scope": "validate_result",
+   "text": " がありません"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 97,
+   "scope": "validate_result",
+   "text": " を読めません"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 99,
+   "scope": "validate_result",
+   "text": " の形が違います"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 101,
+   "scope": "validate_result",
+   "text": "ジョブの番号がありません"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 103,
+   "scope": "validate_result",
+   "text": "ジョブの番号が違います"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 106,
+   "scope": "validate_result",
+   "text": "サンプルの数が不正です"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 113,
+   "scope": "validate_result",
+   "text": " がありません"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 115,
+   "scope": "validate_result",
+   "text": " が小さすぎます"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 470,
+   "scope": "JobManager._progress_locked",
+   "text": "経過 "
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 479,
+   "scope": "JobManager._progress_locked",
+   "text": "残り およそ "
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 623,
+   "scope": "JobManager._start_locked",
+   "text": "用意できたが来なかった"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 631,
+   "scope": "JobManager._start_locked",
+   "text": "束の外にプロセスが居た"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 631,
+   "scope": "JobManager._start_locked",
+   "text": "束に入っているか確かめられなかった"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 635,
+   "scope": "JobManager._start_locked",
+   "text": "窓を閉じる途中だった"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 882,
+   "scope": "JobManager._decide",
+   "text": "（終了コード "
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 883,
+   "scope": "JobManager._decide",
+   "text": "・完了の通知なし"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 882,
+   "scope": "JobManager._decide",
+   "text": "）"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 892,
+   "scope": "JobManager._run_validate",
+   "text": ": 結果の検査に失敗しました"
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 1079,
+   "scope": "_min_sec",
+   "text": " 分 "
+  },
+  {
+   "file": "app/jobs.py",
+   "line": 1079,
+   "scope": "_min_sec",
+   "text": " 秒"
+  },
+  {
+   "file": "app/main.py",
+   "line": 66,
+   "scope": "parse_args",
+   "text": "StemPlayer の窓を開く"
+  },
+  {
+   "file": "app/main.py",
+   "line": 67,
+   "scope": "parse_args",
+   "text": "曲のファイル"
+  },
+  {
+   "file": "app/main.py",
+   "line": 67,
+   "scope": "parse_args",
+   "text": "起動して窓が開いたら、この曲を選ぶ（ファイル選択・ドロップと同じ入口）"
+  },
+  {
+   "file": "app/main.py",
+   "line": 69,
+   "scope": "parse_args",
+   "text": "自己試験: 分離の結果のフォルダ（4 本の WAV と meta.json）を渡す。測って結果の JSON を書き、自分で終わる"
+  },
+  {
+   "file": "app/main.py",
+   "line": 71,
+   "scope": "parse_args",
+   "text": "自己試験の結果の JSON の置き場（既定は設定の [selftest] result_path）。渡したフォルダの中には置けない"
+  },
+  {
+   "file": "app/main.py",
+   "line": 75,
+   "scope": "parse_args",
+   "text": "--selftest と --open は同時に使えない"
+  },
+  {
+   "file": "app/main.py",
+   "line": 77,
+   "scope": "parse_args",
+   "text": "--selftest-out は --selftest と一緒に使う"
+  },
+  {
+   "file": "app/main.py",
+   "line": 81,
+   "scope": "parse_args",
+   "text": "--selftest のフォルダが無い: "
+  },
+  {
+   "file": "app/main.py",
+   "line": 83,
+   "scope": "parse_args",
+   "text": "結果の JSON を、渡したフォルダの中には置けない（渡したフォルダは書き換えない約束）"
+  },
+  {
+   "file": "app/main.py",
+   "line": 135,
+   "scope": "set_app_user_model_id",
+   "text": "SetCurrentProcessExplicitAppUserModelID が失敗した（HRESULT "
+  },
+  {
+   "file": "app/main.py",
+   "line": 135,
+   "scope": "set_app_user_model_id",
+   "text": "）"
+  },
+  {
+   "file": "app/main.py",
+   "line": 178,
+   "scope": "apply_window_icon",
+   "text": "アイコンのファイルが無い: "
+  },
+  {
+   "file": "app/main.py",
+   "line": 180,
+   "scope": "apply_window_icon",
+   "text": "窓が出るのを "
+  },
+  {
+   "file": "app/main.py",
+   "line": 180,
+   "scope": "apply_window_icon",
+   "text": " 秒待ったが、来なかった"
+  },
+  {
+   "file": "app/main.py",
+   "line": 183,
+   "scope": "apply_window_icon",
+   "text": "窓がもう無い（先に閉じられた）: "
+  },
+  {
+   "file": "app/main.py",
+   "line": 188,
+   "scope": "apply_window_icon",
+   "text": "小"
+  },
+  {
+   "file": "app/main.py",
+   "line": 188,
+   "scope": "apply_window_icon",
+   "text": "大"
+  },
+  {
+   "file": "app/main.py",
+   "line": 192,
+   "scope": "apply_window_icon",
+   "text": " を読めない・エラー "
+  },
+  {
+   "file": "app/main.py",
+   "line": 199,
+   "scope": "apply_window_icon",
+   "text": "アイコンを窓に付けられなかった（"
+  },
+  {
+   "file": "app/main.py",
+   "line": 199,
+   "scope": "apply_window_icon",
+   "text": "・"
+  },
+  {
+   "file": "app/main.py",
+   "line": 199,
+   "scope": "apply_window_icon",
+   "text": "）。窓が閉じられた・返事をしない・"
+  },
+  {
+   "file": "app/main.py",
+   "line": 199,
+   "scope": "apply_window_icon",
+   "text": " 秒を超えた・読めない: "
+  },
+  {
+   "file": "app/main.py",
+   "line": 281,
+   "scope": "App.pick_mp3",
+   "text": "曲（MP3・m4a・WAV） ("
+  },
+  {
+   "file": "app/server.py",
+   "line": 74,
+   "scope": "<module>",
+   "text": "合格"
+  },
+  {
+   "file": "app/server.py",
+   "line": 74,
+   "scope": "<module>",
+   "text": "不合格"
+  },
+  {
+   "file": "app/server.py",
+   "line": 74,
+   "scope": "<module>",
+   "text": "測れなかった"
+  },
+  {
+   "file": "app/server.py",
+   "line": 121,
+   "scope": "build_result",
+   "text": "items が配列でない"
+  },
+  {
+   "file": "app/server.py",
+   "line": 123,
+   "scope": "build_result",
+   "text": "結果が辞書でない"
+  },
+  {
+   "file": "app/server.py",
+   "line": 128,
+   "scope": "build_result",
+   "text": "結果が届かなかった（"
+  },
+  {
+   "file": "app/server.py",
+   "line": 128,
+   "scope": "build_result",
+   "text": "）"
+  },
+  {
+   "file": "app/server.py",
+   "line": 132,
+   "scope": "build_result",
+   "text": "この項目が届かなかった"
+  },
+  {
+   "file": "app/server.py",
+   "line": 134,
+   "scope": "build_result",
+   "text": "同じ番号が複数届いた"
+  },
+  {
+   "file": "app/server.py",
+   "line": 142,
+   "scope": "build_result",
+   "text": "判定の語が不正: "
+  },
+  {
+   "file": "app/server.py",
+   "line": 145,
+   "scope": "build_result",
+   "text": "合格だが、測った値か線の値が無い"
+  },
+  {
+   "file": "app/server.py",
+   "line": 225,
+   "scope": "SelfTestBench.mix_cut_bytes",
+   "text": "曲が短い: 切り出せたのは "
+  },
+  {
+   "file": "app/server.py",
+   "line": 225,
+   "scope": "SelfTestBench.mix_cut_bytes",
+   "text": " サンプル（要る数 "
+  },
+  {
+   "file": "app/server.py",
+   "line": 225,
+   "scope": "SelfTestBench.mix_cut_bytes",
+   "text": "）"
+  },
+  {
+   "file": "app/server.py",
+   "line": 344,
+   "scope": "AppServer.port",
+   "text": "start() の前"
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 99,
+   "scope": "_check",
+   "text": " が失敗しました（winerror "
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 99,
+   "scope": "_check",
+   "text": "）"
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 107,
+   "scope": "WinJob.__init__",
+   "text": "Windows のジョブは Windows でだけ使えます"
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 152,
+   "scope": "WinJob.outside_pids",
+   "text": "OpenProcess（pid "
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 152,
+   "scope": "WinJob.outside_pids",
+   "text": "）"
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 155,
+   "scope": "WinJob.outside_pids",
+   "text": "IsProcessInJob（pid "
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 155,
+   "scope": "WinJob.outside_pids",
+   "text": "）"
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 162,
+   "scope": "WinJob.outside_pids",
+   "text": "WaitForSingleObject（pid "
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 162,
+   "scope": "WinJob.outside_pids",
+   "text": "）"
+  },
+  {
+   "file": "app/winjob.py",
+   "line": 176,
+   "scope": "WinJob._require_open",
+   "text": "束はもう手放されています"
+  }
+ ],
+ "py_scenarios": {
+  "errors.MSG_FFMPEG_MISSING": "ffmpeg が見つかりません。README の手順 2 を見てください",
+  "errors.MSG_DECODE_FAILED": "この曲を読めませんでした（MP3・m4a・WAV のファイルを選んでください）",
+  "errors.MSG_TOO_SHORT": "曲が短すぎるか、音が入っていません",
+  "errors.MSG_NET_BLOCKED": "分離の途中で外へ接続しようとしたので、止めました",
+  "errors.MSG_NO_WEIGHTS": "モデルのデータがありません。README の手順 4（`fetch-model`）を実行してください",
+  "errors.MSG_CHECK_FAILED": "分離の結果が元の曲と合いませんでした",
+  "errors.MSG_UNEXPECTED": "分離の途中で失敗しました",
+  "jobs.MSG_START_FAILED": "分離を始められませんでした",
+  "jobs.MSG_CANCELLED": "中止しました",
+  "jobs.MSG_NOT_EXITED": "分離のプロセスが終わらなかったので、止めました",
+  "jobs.MSG_OUTPUT_NOT_CLOSED": "分離の出力を最後まで読めませんでした",
+  "jobs.MSG_STUCK": "分離の処理を止められませんでした。アプリを開き直してください",
+  "jobs.MSG_RESULT_INVALID": "分離の結果が不完全です",
+  "jobs.MSG_NOT_AUDIO": "MP3・m4a・WAV のファイルを選んでください",
+  "jobs.MSG_NOT_MP3": "MP3・m4a・WAV のファイルを選んでください",
+  "jobs.MSG_LOAD_TIMEOUT": "読み込みが終わりませんでした",
+  "jobs.MSG_LOAD_FAILED": "読み込めませんでした",
+  "jobs.MSG_PROGRESS_PREPARE": "曲を読み取っています",
+  "jobs.MSG_PROGRESS_COMPUTE": "分離しています",
+  "jobs.MSG_PROGRESS_WRITE": "書き出しています",
+  "jobs.MSG_PROGRESS_CANCEL": "中止しています",
+  "jobs.MSG_PROGRESS_LOAD": "読み込んでいます",
+  "decode.bad_suffix": "この曲を読めませんでした（MP3・m4a・WAV のファイルを選んでください）",
+  "decode.no_ffmpeg": "ffmpeg が見つかりません。README の手順 2 を見てください",
+  "decode.timeout": "この曲を読めませんでした（MP3・m4a・WAV のファイルを選んでください）（時間切れ）",
+  "decode.ffmpeg_vanished": "ffmpeg が見つかりません。README の手順 2 を見てください",
+  "decode.failed_with_tail": "この曲を読めませんでした（MP3・m4a・WAV のファイルを選んでください）: last words",
+  "decode.failed_no_tail": "この曲を読めませんでした（MP3・m4a・WAV のファイルを選んでください）",
+  "decode.too_short": "曲が短すぎるか、音が入っていません",
+  "check.bad_format": "分離の結果が元の曲と合いませんでした（vocals.wav の形式）",
+  "check.bad_length": "分離の結果が元の曲と合いませんでした（vocals.wav の長さ）",
+  "check.non_finite": "分離の結果が元の曲と合いませんでした（vocals.wav に有限でない値）",
+  "check.max_diff": "分離の結果が元の曲と合いませんでした（最大の差 0.5）",
+  "check.unreadable": "分離の結果が元の曲と合いませんでした（vocals.wav を読み直せません）",
+  "netguard.blocked": "分離の途中で外へ接続しようとしたので、止めました: ('127.0.0.1', 9)",
+  "cli.fetch_failed": "重みを取得できませんでした: last line here",
+  "cli.fetch_failed_no_text": "重みを取得できませんでした: RuntimeError",
+  "cli.unexpected_with_log": "分離の途中で失敗しました: boom（記録: X:\\logs\\separate_job1.log）",
+  "cli.unexpected_no_log": "分離の途中で失敗しました: boom",
+  "jobs.validate.no_meta": "分離の結果が不完全です（meta.json がありません）",
+  "jobs.validate.meta_unreadable": "分離の結果が不完全です（meta.json を読めません）",
+  "jobs.validate.meta_broken": "分離の結果が不完全です（meta.json を読めません）",
+  "jobs.validate.meta_shape": "分離の結果が不完全です（meta.json の形が違います）",
+  "jobs.validate.no_job": "分離の結果が不完全です（ジョブの番号がありません）",
+  "jobs.validate.wrong_job": "分離の結果が不完全です（ジョブの番号が違います）",
+  "jobs.validate.bad_samples": "分離の結果が不完全です（サンプルの数が不正です）",
+  "jobs.validate.no_wav": "分離の結果が不完全です（vocals.wav がありません）",
+  "jobs.validate.small_wav": "分離の結果が不完全です（vocals.wav が小さすぎます）",
+  "jobs.min_sec.0": "0 分 0 秒",
+  "jobs.min_sec.59.6": "1 分 0 秒",
+  "jobs.min_sec.61": "1 分 1 秒",
+  "jobs.min_sec.3599.5": "60 分 0 秒",
+  "jobs.progress.C": {
+   "bar": null,
+   "text": "中止しています",
+   "elapsed_sec": null,
+   "elapsed_text": null,
+   "remaining_sec": null,
+   "remaining_text": null
+  },
+  "jobs.progress.D": {
+   "bar": null,
+   "text": "読み込んでいます",
+   "elapsed_sec": null,
+   "elapsed_text": null,
+   "remaining_sec": null,
+   "remaining_text": null
+  },
+  "jobs.progress.prepare": {
+   "bar": 0.0,
+   "text": "曲を読み取っています",
+   "elapsed_sec": 75.0,
+   "elapsed_text": "経過 1 分 15 秒",
+   "remaining_sec": null,
+   "remaining_text": null
+  },
+  "jobs.progress.compute": {
+   "bar": 0.5,
+   "text": "分離しています",
+   "elapsed_sec": 75.0,
+   "elapsed_text": "経過 1 分 15 秒",
+   "remaining_sec": 60.0,
+   "remaining_text": "残り およそ 1 分 0 秒"
+  },
+  "jobs.progress.write": {
+   "bar": 1.0,
+   "text": "書き出しています",
+   "elapsed_sec": 75.0,
+   "elapsed_text": "経過 1 分 15 秒",
+   "remaining_sec": null,
+   "remaining_text": null
+  },
+  "jobs.decide.exit_no_done": "分離の途中で失敗しました（終了コード 7・完了の通知なし）",
+  "jobs.decide.exit_after_done": "分離の途中で失敗しました（終了コード 7）",
+  "jobs.decide.child_message": "子の文",
+  "jobs.decide.not_exited": "分離のプロセスが終わらなかったので、止めました",
+  "jobs.decide.not_eof": "分離の出力を最後まで読めませんでした",
+  "jobs.decide.not_zero": "分離の処理を止められませんでした。アプリを開き直してください",
+  "jobs.decide.cancelled_notice": "中止しました",
+  "jobs.validate_crashed": "分離の途中で失敗しました: 結果の検査に失敗しました",
+  "jobs.select.not_audio": "MP3・m4a・WAV のファイルを選んでください",
+  "main.pick_dialog": [
+   "曲（MP3・m4a・WAV） (*.mp3;*.m4a;*.wav)"
+  ]
+ },
+ "html_texts": [
+  {
+   "where": "html/head/title",
+   "text": "StemPlayer"
+  },
+  {
+   "where": "html/body/section#screen-connecting/img#splash-icon@alt",
+   "text": "StemPlayer"
+  },
+  {
+   "where": "html/body/section#screen-connecting/p#connecting-text",
+   "text": "Starting StemPlayer…"
+  },
+  {
+   "where": "html/body/section#screen-connecting/p#splash-stuck",
+   "text": "画面を始められません。窓を閉じて、もう一度起こしてください。"
+  },
+  {
+   "where": "html/body/section#screen-select/div#drop-zone/p.big",
+   "text": "MP3・m4a・WAV を選んでください"
+  },
+  {
+   "where": "html/body/section#screen-select/div#drop-zone/p.sub",
+   "text": "この枠へ曲のファイルをドロップしても選べます"
+  },
+  {
+   "where": "html/body/section#screen-select/div#drop-zone/div.row/button#btn-pick",
+   "text": "曲を選ぶ"
+  },
+  {
+   "where": "html/body/section#screen-select/div#drop-zone/div.row/button#btn-start",
+   "text": "4 パートに分離する"
+  },
+  {
+   "where": "html/body/section#screen-wait/header.top/button#btn-cancel",
+   "text": "中止"
+  },
+  {
+   "where": "html/body/section#screen-wait/div.wait-body/div.wait-parts/div.wait-part/span.wait-part-name",
+   "text": "ボーカル"
+  },
+  {
+   "where": "html/body/section#screen-wait/div.wait-body/div.wait-parts/div.wait-part/span.wait-part-name",
+   "text": "ドラム"
+  },
+  {
+   "where": "html/body/section#screen-wait/div.wait-body/div.wait-parts/div.wait-part/span.wait-part-name",
+   "text": "ベース"
+  },
+  {
+   "where": "html/body/section#screen-wait/div.wait-body/div.wait-parts/div.wait-part/span.wait-part-name",
+   "text": "その他"
+  },
+  {
+   "where": "html/body/section#screen-main/header.top/button#btn-open-other",
+   "text": "別の曲を開く"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/span.track-name",
+   "text": "ボーカル"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/button#mute-vocals@aria-label",
+   "text": "ボーカルをミュート"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/button#mute-vocals",
+   "text": "M"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/input#gain-vocals@aria-label",
+   "text": "ボーカルの音量"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/span#gain-label-vocals",
+   "text": "100%"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/span.track-name",
+   "text": "ドラム"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/button#mute-drums@aria-label",
+   "text": "ドラムをミュート"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/button#mute-drums",
+   "text": "M"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/input#gain-drums@aria-label",
+   "text": "ドラムの音量"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/span#gain-label-drums",
+   "text": "100%"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/span.track-name",
+   "text": "ベース"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/button#mute-bass@aria-label",
+   "text": "ベースをミュート"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/button#mute-bass",
+   "text": "M"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/input#gain-bass@aria-label",
+   "text": "ベースの音量"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/span#gain-label-bass",
+   "text": "100%"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/span.track-name",
+   "text": "その他"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/button#mute-other@aria-label",
+   "text": "その他をミュート"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/button#mute-other",
+   "text": "M"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/input#gain-other@aria-label",
+   "text": "その他の音量"
+  },
+  {
+   "where": "html/body/section#screen-main/div.tracks/div.track/span#gain-label-other",
+   "text": "100%"
+  },
+  {
+   "where": "html/body/section#screen-main/div.master@aria-label",
+   "text": "全体の音量"
+  },
+  {
+   "where": "html/body/section#screen-main/div.master/span.master-name",
+   "text": "全体の音量"
+  },
+  {
+   "where": "html/body/section#screen-main/div.master/input#gain-master@aria-label",
+   "text": "全体の音量（100% が元の音量。それより上げると音が割れることがあります）"
+  },
+  {
+   "where": "html/body/section#screen-main/div.master/span#gain-label-master",
+   "text": "100%"
+  },
+  {
+   "where": "html/body/section#screen-main/footer.transport/div.seek-row/span#time-pos",
+   "text": "0:00"
+  },
+  {
+   "where": "html/body/section#screen-main/footer.transport/div.seek-row/input#seek@aria-label",
+   "text": "再生位置"
+  },
+  {
+   "where": "html/body/section#screen-main/footer.transport/div.seek-row/span#time-dur",
+   "text": "0:00"
+  },
+  {
+   "where": "html/body/section#screen-main/footer.transport/button#btn-play",
+   "text": "再生"
+  }
+ ],
+ "js_literals": [
+  {
+   "file": "app/web/ui_core.js",
+   "line": 35,
+   "quote": "'",
+   "text": "アプリと通信できません。アプリを開き直してください"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 36,
+   "quote": "'",
+   "text": "分離の処理を止められませんでした。アプリを開き直してください"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 37,
+   "quote": "'",
+   "text": "中止しています"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 38,
+   "quote": "'",
+   "text": "読み込んでいます"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 39,
+   "quote": "'",
+   "text": "音のデータが見つかりませんでした。もう一度曲を選んでください"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 40,
+   "quote": "'",
+   "text": "音のデータを読み込めませんでした（アプリの返事が正しくありません）"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 41,
+   "quote": "'",
+   "text": "音のデータを読み込めませんでした（通信が途中で切れました）"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 42,
+   "quote": "'",
+   "text": "音のデータが壊れていて読み込めませんでした"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 43,
+   "quote": "'",
+   "text": "音を準備できませんでした"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 80,
+   "quote": "'",
+   "text": "base は末尾が / の文字列"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 91,
+   "quote": "'",
+   "text": "loader.loadStems が無い"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 431,
+   "quote": "'",
+   "text": "パートが不正: "
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 432,
+   "quote": "'",
+   "text": "音量は数"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 442,
+   "quote": "'",
+   "text": "全体の音量は数"
+  },
+  {
+   "file": "app/web/ui_core.js",
+   "line": 451,
+   "quote": "'",
+   "text": "パートが不正: "
+  },
+  {
+   "file": "app/web/ui.js",
+   "line": 52,
+   "quote": "'",
+   "text": "入口の URL の形が違う: "
+  },
+  {
+   "file": "app/web/ui.js",
+   "line": 67,
+   "quote": "'",
+   "text": "index.html に id が無い: "
+  },
+  {
+   "file": "app/web/ui.js",
+   "line": 140,
+   "quote": "'",
+   "text": "一時停止"
+  },
+  {
+   "file": "app/web/ui.js",
+   "line": 140,
+   "quote": "'",
+   "text": "再生"
+  },
+  {
+   "file": "app/web/ui.js",
+   "line": 141,
+   "quote": "'",
+   "text": "一時停止"
+  },
+  {
+   "file": "app/web/ui.js",
+   "line": 141,
+   "quote": "'",
+   "text": "再生"
+  }
+ ],
+ "restored_note": "段 2a の担当が、作り直しの道具をうっかり回して上書きした。基準コミット 16eadb6 の版から作り直して置き直した。html_texts・js_literals・py_scenarios は上書きされた版と同じ。py_literals と sources（py）は基準の版の値"
+}

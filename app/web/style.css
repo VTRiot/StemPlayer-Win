@@ -1,0 +1,203 @@
+/* StemPlayer の見た目（M3-B3b）。手本: design/ui_candidates/load_A.png・main_A.png（暗い地・4 パートの色）。
+   外の URL・外のフォント・外の画像は使わない。機械の既定のフォントを使う。 */
+:root {
+  --bg: #0b0d12;
+  --panel: #14171f;
+  --line: #2a2f3a;
+  --text: #e8eaf0;
+  --sub: #9aa1b2;
+  --accent: #4aa3ff;
+  --err: #ff7b7b;
+  --vocals: #ff6b7a;
+  --drums: #ffb020;
+  --bass: #17d4c0;
+  --other: #7b7bff;
+  --wait-spin-sec: 12s;   /* 待ち画面のアイコンが 1 周する秒（仮置き。使う人が見て替える） */
+  --wait-glow-sec: 3s;    /* 外側の光が弱→強へ動く秒 */
+  --icon-size: 1.1em;     /* ボタンのアイコンの大きさ（仮置き。使う人が見て替える） */
+  --icon-gap: 0.5em;      /* アイコンと字の間 */
+  --icon-valign: -0.2em;  /* アイコンの縦の位置（字の底から。負で下げる） */
+  /* 書き出しの窓（仮置き。見え方は誰も見ていないので、使う人が見て、ここだけ替える） */
+  --modal-width: 30rem;   /* 窓の幅（狭い画面では 92% を超えない） */
+  --modal-max-height: 92vh;
+  --modal-pad: 20px;      /* 窓の内側の余白 */
+  --modal-gap: 10px;      /* 窓の中の段と段の間 */
+  --modal-dim: 0.6;       /* 背面を暗くする濃さ（0〜1） */
+  --top-gap: 12px;        /* 上の帯の部品の間 */
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: "Yu Gothic UI", "Meiryo UI", "Segoe UI", sans-serif;
+  font-size: 16px; display: flex; flex-direction: column;
+}
+.screen { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.center { align-items: center; justify-content: center; text-align: center; padding: 24px; }
+.big { font-size: 1.5rem; margin: 0 0 8px; }
+/* 起動画面: アイコンと、その下の英語の 1 行（HapPIT・CCDG2 と同じ並び） */
+.splash-icon { width: 128px; height: 128px; margin: 0 0 20px; }
+.splash-text { font-size: 1.25rem; margin: 0; color: var(--sub); letter-spacing: 0.04em; }
+/* 起動画面が長く残ったときの文: 最初は見えず、12 秒の後に見える（JavaScript に頼らない。秒は config の [web] splash_stuck_sec と同じ。試験が突き合わせる）。
+   起動画面（#screen-connecting）の中にあるので、起動画面が隠れると、この文も見えない（hidden の display:none で、animation ごと止まる） */
+.splash-stuck { visibility: hidden; margin: 24px 0 0; color: var(--err); animation: splash-stuck-show 0.01s linear 12s forwards; }
+@keyframes splash-stuck-show { to { visibility: visible; } }
+.sub { color: var(--sub); margin: 4px 0; }
+.error-text { color: var(--err); }
+.main-error { margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--line); }
+.notice { background: #2a2410; color: #ffd98a; padding: 8px 20px; border-bottom: 1px solid var(--line); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: var(--top-gap); padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.title { margin: 0; font-size: 1.4rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.row { display: flex; gap: 12px; justify-content: center; margin-top: 16px; }
+.song-name { font-size: 1.2rem; margin: 12px 0 0; }
+
+.btn {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 18px; font: inherit; cursor: pointer;
+}
+/* ボタンの語の前のアイコン。付け方: ボタンに data-icon="名前" を書き、app/web/icon-<名前>.svg を置き、下の「アイコンの絵」に 1 行足す。
+   絵は SVG のファイル（外へ取りに行かない・配信口が同じ置き場から出す）。マスクにして字の色（currentColor）で塗るので、字の色に従う。
+   見え方（大きさ・字との間・縦の位置）は :root の --icon-size・--icon-gap・--icon-valign だけで替わる。アイコンは飾り（読み上げは今までどおりボタンの字） */
+[data-icon]::before {
+  content: ""; display: inline-block; flex: none;
+  width: var(--icon-size); height: var(--icon-size);
+  margin-right: var(--icon-gap); vertical-align: var(--icon-valign);
+  background-color: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat;
+}
+/* アイコンの絵（名前 → ファイル）。Playlist と書き出しは、ボタンを足す段が data-icon="playlist"・"save" を書くだけで付く */
+[data-icon="folder-open"] { --icon: url("icon-folder-open.svg"); }
+[data-icon="swap"] { --icon: url("icon-swap.svg"); }
+[data-icon="split"] { --icon: url("icon-split.svg"); }
+[data-icon="close"] { --icon: url("icon-close.svg"); }
+[data-icon="play"] { --icon: url("icon-play.svg"); }
+[data-icon="pause"] { --icon: url("icon-pause.svg"); }
+[data-icon="playlist"] { --icon: url("icon-playlist.svg"); }
+[data-icon="save"] { --icon: url("icon-save.svg"); }
+[data-icon="lock"] { --icon: url("icon-lock.svg"); }
+/* 再生と一時停止は、ui.js が書く data-playing に合わせて絵だけ替える（字は ui.js が書き換える） */
+.btn.play[data-icon="play"][data-playing="true"] { --icon: url("icon-pause.svg"); }
+.btn:hover:not(:disabled) { border-color: var(--text); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn.primary { background: var(--accent); color: #04121f; border-color: var(--accent); font-weight: 600; }
+
+.drop-zone { border: 2px dashed var(--line); border-radius: 12px; padding: 48px 56px; max-width: 640px; width: 100%; }
+.drop-zone[data-over="true"] { border-color: var(--accent); background: rgba(74, 163, 255, 0.08); }
+
+/* 待ち画面 */
+.wait-body { padding: 28px 24px; }
+.wait-line { display: flex; justify-content: space-between; font-size: 1.25rem; margin-bottom: 12px; }
+.bar { height: 28px; background: #2a2f3a; border-radius: 14px; overflow: hidden; position: relative; }
+.bar-fill { height: 100%; width: 0; background: var(--accent); border-radius: 14px; }
+.bar[data-indeterminate="true"] .bar-fill { width: 30%; position: absolute; animation: slide 1.4s ease-in-out infinite alternate; }
+@keyframes slide { from { left: 0; } to { left: 70%; } }
+
+/* 待ち画面の丸いアイコン: ゆっくり回り、外側の光がゆっくり明滅する（どちらも CSS のアニメーション。JavaScript は使わない）。
+   待ち画面（#screen-wait）が隠れると display:none になり、描かれないので、アニメーションも止まる */
+.wait-icon-box { display: flex; justify-content: center; margin: 12px 0 36px; }
+.wait-icon {
+  width: 160px; height: 160px; border-radius: 50%; object-fit: cover;
+  animation: wait-spin var(--wait-spin-sec) linear infinite, wait-glow var(--wait-glow-sec) ease-in-out infinite alternate;
+}
+@keyframes wait-spin { to { transform: rotate(360deg); } }
+@keyframes wait-glow {
+  from { box-shadow: 0 0 12px 2px rgba(74, 163, 255, 0.25); }
+  to { box-shadow: 0 0 40px 12px rgba(74, 163, 255, 0.6); }
+}
+@media (prefers-reduced-motion: reduce) { .wait-icon { animation: none; } }
+
+/* メイン画面 */
+.tracks { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 20px; min-height: 0; justify-content: center; }
+.track {
+  display: grid; grid-template-columns: 8rem 2.6rem 1fr 4rem; align-items: center; gap: 16px;
+  background: var(--panel); border: 1px solid var(--line); border-left-width: 8px; border-radius: 8px; padding: 18px 20px;
+}
+.track[data-part="vocals"] { border-left-color: var(--vocals); --c: var(--vocals); }
+.track[data-part="drums"] { border-left-color: var(--drums); --c: var(--drums); }
+.track[data-part="bass"] { border-left-color: var(--bass); --c: var(--bass); }
+.track[data-part="other"] { border-left-color: var(--other); --c: var(--other); }
+.track-name { font-size: 1.2rem; font-weight: 600; }
+/* ミュートの切り替え（手本 main_A.png の M）。押されている間は赤く塗り、スライダーは薄くする */
+.mute {
+  width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 6px; font: inherit; font-weight: 700; cursor: pointer;
+  background: var(--bg); color: var(--sub); border: 1px solid var(--line);
+}
+.mute:hover:not(:disabled) { border-color: var(--text); }
+.mute:disabled { opacity: 0.4; cursor: default; }
+.mute[aria-pressed="true"] { background: var(--err); color: #1a0505; border-color: var(--err); }
+.track input[type="range"][data-muted="true"] { opacity: 0.35; }
+.gain-label { text-align: right; font-variant-numeric: tabular-nums; }
+.track input[type="range"] { accent-color: var(--c); width: 100%; height: 24px; }
+
+/* 全体の音量。4 パートの行と取り違えないよう、色の印・ミュートは持たず、上に区切りの線を引く */
+.master {
+  display: grid; grid-template-columns: 8rem 1fr 4rem; align-items: center; gap: 16px;
+  margin: 0 20px 14px; padding: 12px 20px; border-top: 1px solid var(--line);
+}
+.master-name { color: var(--sub); font-weight: 600; }
+/* 全体の音量の帯: 100% までは白、100% を超えた側（持ち上げている側）だけ橙。つまみも、超えている間は橙。
+   --fill・--unity は 0〜1 の割合（ui.js が渡す）。つまみの中心に合わせて、帯の両端をつまみの半分ずつ詰めて計算する */
+.master input[type="range"] {
+  --fill: 0.5; --unity: 0.5; --master-thumb: 16px; --master-track: 6px; --master-boost: #ff9f43;
+  --fill-x: calc(var(--master-thumb) / 2 + (100% - var(--master-thumb)) * var(--fill));
+  --unity-x: calc(var(--master-thumb) / 2 + (100% - var(--master-thumb)) * var(--unity));
+  -webkit-appearance: none; appearance: none; background: transparent; width: 100%; height: 24px;
+}
+.master input[type="range"]::-webkit-slider-runnable-track {
+  height: var(--master-track); border-radius: calc(var(--master-track) / 2);
+  background: linear-gradient(to right,
+    var(--text) 0, var(--text) min(var(--fill-x), var(--unity-x)),
+    var(--master-boost) min(var(--fill-x), var(--unity-x)), var(--master-boost) var(--fill-x),
+    var(--line) var(--fill-x), var(--line) 100%);
+}
+.master input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: var(--master-thumb); height: var(--master-thumb); border-radius: 50%;
+  background: var(--text); border: none; margin-top: calc((var(--master-track) - var(--master-thumb)) / 2);
+}
+.master input[type="range"][data-boost="true"]::-webkit-slider-thumb { background: var(--master-boost); }
+.master input[type="range"]:disabled { opacity: 0.4; }
+
+.transport { border-top: 1px solid var(--line); padding: 14px 20px 18px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.seek-row { display: grid; grid-template-columns: 3.5rem 1fr 3.5rem; align-items: center; gap: 12px; width: 100%; }
+.seek-row input[type="range"] { width: 100%; accent-color: var(--other); }
+.time { font-variant-numeric: tabular-nums; color: var(--sub); }
+/* 書き出し: 口が閉じている時の鍵の印と「使えない」の文（書き出すのボタンの隣）。色は字の色に従う */
+.export-lock { color: var(--sub); white-space: nowrap; }
+
+/* 書き出しの窓: 画面の中央に重ねる。大きさ・余白・暗さは :root の変数だけで替える */
+.modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, var(--modal-dim)); z-index: 10; }
+.modal-card {
+  width: min(var(--modal-width), 92%); max-height: var(--modal-max-height); overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: var(--modal-pad);
+  display: flex; flex-direction: column; gap: var(--modal-gap);
+}
+.modal-card > p { margin: 0; }
+.modal-title { margin: 0; font-size: 1.3rem; font-weight: 600; }
+.export-line[data-kind="hint"] { color: var(--sub); }   /* 押せない理由の案内（失敗ではない）は、赤くしない */
+.export-song { font-size: 1.1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-mix { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.export-mix-row { display: flex; justify-content: space-between; }
+.export-mix-row[data-part="vocals"] { color: var(--vocals); }
+.export-mix-row[data-part="drums"] { color: var(--drums); }
+.export-mix-row[data-part="bass"] { color: var(--bass); }
+.export-mix-row[data-part="other"] { color: var(--other); }
+.export-mix-master { color: var(--sub); border-top: 1px solid var(--line); padding-top: 4px; margin-top: 2px; }
+.export-mix-value { font-variant-numeric: tabular-nums; }
+.export-formats { display: flex; gap: var(--modal-gap); }
+.btn.fmt[aria-pressed="true"] { background: var(--accent); color: #04121f; border-color: var(--accent); font-weight: 600; }
+.export-dest-row { display: flex; align-items: center; gap: var(--modal-gap); }
+.export-dest { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-dest[data-empty="true"] { color: var(--sub); }
+.export-progress { display: flex; align-items: center; gap: var(--modal-gap); }
+.export-progress .bar { flex: 1; }
+.export-percent { font-variant-numeric: tabular-nums; min-width: 3.5rem; text-align: right; }
+.export-result { display: flex; flex-direction: column; gap: 4px; border-left: 4px solid var(--line); padding-left: 10px; }
+.export-result[data-kind="done"] { border-left-color: var(--bass); }
+.export-result[data-kind="failed"] { border-left-color: var(--err); color: var(--err); }
+.export-result[data-kind="cancelled"] { border-left-color: var(--drums); }
+.export-result p { margin: 0; }
+.export-path { color: var(--sub); word-break: break-all; font-size: 0.9rem; }
+.export-clipped { color: #ffd98a; }
+.modal-actions { margin-top: 4px; }
+.btn.play { min-width: 9rem; padding: 12px 28px; border-radius: 999px; background: var(--other); color: #0b0d12; border-color: var(--other); font-size: 1.1rem; font-weight: 600; }

@@ -1,0 +1,161 @@
+# StemPlayer dictionary (English). Every sentence a user sees is written here only.
+# Same keys and same {placeholder} names as config/lang/ja.toml (the reference dictionary).
+# See the README section on adding a language.
+# Not translated (never in the dictionary): log event names, reasons, README and code comments,
+# command usage text, the self-test page, the window title and the tool name "StemPlayer".
+
+# ---- failure causes (made by stemcore; the parent shows the child's text as is)
+[error]
+ffmpeg_missing = "ffmpeg was not found. See step 2 in the README"
+decode_failed = "Could not read this song (choose an MP3, m4a or WAV file)"
+too_short = "The song is too short or has no sound"
+net_blocked = "Separation tried to connect to the network, so it was stopped"
+no_weights = "The model data is missing. Run step 4 in the README (`fetch-model`)"
+check_failed = "The separated result did not match the original song"
+unexpected = "Separation failed unexpectedly"
+with_detail = "{base}: {detail}"
+decode_timeout = "{base} (timed out)"
+unexpected_logged = "{message} (log: {path})"
+unexpected_exit = "{base} (exit code {code})"
+unexpected_exit_no_done = "{base} (exit code {code}, no completion notice)"
+fetch_failed = "Could not fetch the weights: {detail}"
+
+# ---- check of the separated result ({base} is the sentence of error.check_failed)
+[check]
+bad_format = "{base} (format of {name}.wav)"
+unreadable = "{base} (cannot re-read {name}.wav)"
+bad_length = "{base} (length of {name}.wav)"
+non_finite = "{base} (non-finite values in {name}.wav)"
+max_diff = "{base} (max difference {diff})"
+
+# ---- sentences the parent (app/jobs.py) shows on screen
+[job]
+start_failed = "Could not start separation"
+cancelled = "Cancelled"
+not_exited = "The separation process did not exit, so it was stopped"
+output_not_closed = "Could not read the separation output to the end"
+stuck = "Could not stop the separation process. Please reopen the app"
+result_invalid = "The separation result is incomplete"
+not_audio = "Please choose an MP3, m4a or WAV file"
+load_timeout = "Loading did not finish"
+load_failed = "Could not load"
+
+# ---- check of the result folder (the part in parentheses of job.result_invalid)
+[result]
+invalid = "{base} ({why})"
+file_missing = "{name} is missing"
+file_unreadable = "Cannot read {name}"
+meta_shape = "{name} has the wrong shape"
+job_missing = "The job number is missing"
+job_mismatch = "The job number does not match"
+samples_invalid = "The sample count is invalid"
+file_too_small = "{name} is too small"
+check_crashed = "The result check failed"
+
+# ---- progress display
+[progress]
+prepare = "Reading the song"
+compute = "Separating"
+write = "Writing"
+cancel = "Cancelling"
+load = "Loading"
+elapsed = "Elapsed {time}"
+remaining = "About {time} left"
+min_sec = "{minutes} min {seconds} sec"
+
+# ---- export (stemcore/mixdown.py makes the failure causes; {detail} is the last line of ffmpeg's message)
+[export]
+stem_mismatch = "The separated parts could not be read or do not match in length, so nothing was exported"
+bad_config = "The export settings are invalid"
+mp3_encoder_missing = "This ffmpeg cannot write MP3 (the libmp3lame encoder is missing). See step 2 in the README"
+encoder_failed = "ffmpeg failed while writing the MP3"
+write_failed = "Could not write the file"
+dest_appeared = "A file with that name appeared afterwards. Please choose again"
+default_name = "export"
+unexpected = "The export failed unexpectedly"
+# Result lines of the export window (app/web/ui.js looks them up): finished, clipped
+done = "Export finished"
+done_clipped = "Some parts were too loud, so they were clipped"
+# Sentences for why an export was refused or stopped. The key is the reason name the app returns, with reason_ in front. ui.js looks it up by name
+reason_locked = "This feature is not available right now"
+reason_unknown_feature = "This feature does not exist in this version"
+reason_busy = "Another export is running"
+reason_no_destination = "Choose where to save the file first"
+reason_format_mismatch = "The format was changed after the place was chosen. Choose where to save again"
+reason_dest_is_source = "Cannot export onto the original song. Choose another name or place"
+reason_dest_exists = "Once the name is adjusted to the chosen format, it matches a file that already exists. Choose the save location again with another name"
+reason_dest_in_managed_dir = "That folder is where StemPlayer keeps its separated results. Choose another folder"
+reason_request_failed = "That did not work. Wait a moment and try again"
+reason_pick_failed = "The window for choosing where to save could not be opened. Try again"
+reason_dialog_cancelled = "No place was chosen"
+reason_job_mismatch = "The song changed, so nothing was exported. Close this window and open it again"
+reason_no_result = "The separated parts were not found. Open the song again"
+reason_bad_request = "The export request was not valid"
+reason_song_changed = "Another song was opened, so the export was stopped"
+reason_closing = "The window is closing, so the export was stopped"
+reason_user = "The export was cancelled"
+reason_unknown = "Could not export (the cause could not be read)"
+
+# ---- OS window
+[dialog]
+# Name of the file filter in the file dialog. pywebview accepts only letters, digits and spaces here (no parentheses or punctuation; H78).
+pick_song = "Song files MP3 m4a WAV"
+# Name of the file filter in the export save dialog (same limit: letters, digits and spaces only)
+save_mp3 = "MP3 audio file"
+save_wav = "WAV audio file"
+
+# ---- static text of the screen (app/web/index.html; the server fills the data-i18n marks)
+[page]
+# Start-up screen. Shown in this language even if JavaScript does not run
+splash_starting = "Starting StemPlayer…"
+splash_stuck = "Could not start the screen. Close the window and start again."
+# Song selection screen
+select_prompt = "Choose an MP3, m4a or WAV file"
+select_hint = "You can also drop a song file onto this box"
+pick = "Select Song"
+start = "Separate into 4 Stems"
+# Waiting screen and song screen
+cancel = "Cancel"
+open_other = "Open Another Song"
+# Part names (used on both the waiting screen and the song screen)
+part_vocals = "Vocals"
+part_drums = "Drums"
+part_bass = "Bass"
+part_other = "Other"
+mute_vocals = "Mute Vocals"
+mute_drums = "Mute Drums"
+mute_bass = "Mute Bass"
+mute_other = "Mute Other"
+gain_vocals = "Vocals Volume"
+gain_drums = "Drums Volume"
+gain_bass = "Bass Volume"
+gain_other = "Other Volume"
+master_name = "Master Volume"
+master_gain = "Master volume (100% is the original level; going higher may cause distortion)"
+seek = "Position"
+play = "Play"
+pause = "Pause"
+# Export (P2-2). The button and lock mark on the song screen, and the export window
+export_open = "Export"
+export_locked = "Not available"
+export_title = "Export"
+export_mix_title = "Current mix"
+export_mix_muted = "Muted"
+export_format_label = "Format"
+export_format_mp3 = "MP3"
+export_format_wav = "WAV"
+export_dest_label = "Save to"
+export_dest_empty = "Not chosen yet"
+export_choose = "Choose…"
+export_start = "Export"
+export_close = "Close"
+export_ok = "OK"
+
+# ---- sentences the screen (JavaScript) shows for communication and audio-loading failures (app/web/ui_core.js looks them up by key)
+[screen]
+offline = "Cannot communicate with the app. Please reopen the app"
+load_not_found = "The audio data was not found. Please choose the song again"
+load_http = "Could not load the audio data (the app's reply was invalid)"
+load_network = "Could not load the audio data (the connection was cut off)"
+load_bad_data = "The audio data is corrupted and could not be loaded"
+load_other = "Could not prepare the audio"

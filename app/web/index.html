@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StemPlayer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 画面の文字は、辞書（言語ごとの 1 ファイル）の文。配信口（app/server.py の render_index）が、このファイルを出すときに入れる。
+     data-i18n の印（値は辞書の鍵）: 要素の中の字を、鍵の文にする（中は字だけ。入れ子の要素があると入れ替わらない）。
+     data-i18n-aria-label など（data-i18n- に属性名を続けた印）: その属性を、鍵の文にする。
+     html の lang も、使っている言語に替える。i18n-catalog の script には、辞書の全部（JSON）が入る（JavaScript が読む）。
+     印の読める形（入れ替えは正規表現。HTML の読み取り器ではないので、この形だけが入れ替わる。tests/test_web_i18n.py が、いまの印と、決まった崩し方の例について、
+     この形で書かれている事を見る。下の決まりの全部を試験が縛るわけではないので、印を足すときは下の形を自分で守る）:
+       - 印は、直前に空白があり、名前・半角の = ・半角の二重引用符で囲んだ鍵を、空白も改行も挟まずに続ける（単一引用符・引用符なし・= の前後の空白は不可）
+       - 印を持つタグの中（属性の値を含む）に、< と > を書かない。data-i18n の要素は、閉じるタグまで字だけ（入れ子の要素を置かない）
+       - data-i18n- の印で替える属性は、元に同じ名前の属性を置かないか、二重引用符で 1 つだけ置く
+       - 注釈（この囲みを含む）の中に、印の形を書かない。印を足すときは、同じ試験が通る事を確かめる -->
+<div id="notice" class="notice" role="status" hidden></div>
+
+<!-- 起動画面。最初から見えている（hidden を付けない）。状態の返事が来て別の画面に替わると、ui.js が隠す -->
+<section id="screen-connecting" class="screen center splash">
+  <img id="splash-icon" class="splash-icon" src="splash.png" width="128" height="128" alt="StemPlayer">
+  <p id="connecting-text" class="splash-text" data-i18n="page.splash_starting"></p>
+  <!-- 起動画面が長く残ったとき（JavaScript が動かないなど）だけ、CSS の遅れで見える文。JavaScript は触らない。起動画面の中にあるので、画面が替わって起動画面が隠れると一緒に隠れる。秒は style.css（config の [web] splash_stuck_sec と同じ）。文は、配信口が辞書から入れる（JavaScript が動かなくても、選んだ言語で出る） -->
+  <p id="splash-stuck" class="splash-stuck" data-i18n="page.splash_stuck"></p>
+</section>
+
+<section id="screen-message" class="screen center" hidden>
+  <p id="message-text" class="big error-text" role="alert"></p>
+</section>
+
+<section id="screen-select" class="screen center" hidden>
+  <div id="drop-zone" class="drop-zone" data-over="false">
+    <p class="big" data-i18n="page.select_prompt"></p>
+    <p class="sub" data-i18n="page.select_hint"></p>
+    <p id="select-name" class="song-name" hidden></p>
+    <p id="select-error" class="error-text" role="alert" hidden></p>
+    <div class="row">
+      <button id="btn-pick" type="button" class="btn" disabled data-icon="folder-open" data-i18n="page.pick"></button>
+      <button id="btn-start" type="button" class="btn primary" disabled hidden data-icon="split" data-i18n="page.start"></button>
+    </div>
+  </div>
+</section>
+
+<section id="screen-wait" class="screen" hidden>
+  <header class="top">
+    <h1 id="wait-title" class="title"></h1>
+    <button id="btn-cancel" type="button" class="btn" disabled data-icon="close" data-i18n="page.cancel"></button>
+  </header>
+  <div class="wait-body">
+    <div class="wait-icon-box"><img id="wait-icon" class="wait-icon" src="splash.png" width="160" height="160" alt=""></div>
+    <div class="wait-line">
+      <span><span id="wait-text"></span> <span id="wait-percent" hidden></span></span>
+      <span id="wait-remaining" hidden></span>
+    </div>
+    <div id="wait-bar" class="bar" data-indeterminate="false"><div id="wait-bar-fill" class="bar-fill"></div></div>
+    <p id="wait-elapsed" class="sub" hidden></p>
+  </div>
+</section>
+
+<section id="screen-main" class="screen" hidden>
+  <header class="top">
+    <h1 id="main-title" class="title"></h1>
+    <span id="export-lock" class="export-lock" data-icon="lock" data-i18n="page.export_locked" hidden></span>
+    <button id="btn-export" type="button" class="btn" disabled data-icon="save" data-i18n="page.export_open"></button>
+    <button id="btn-open-other" type="button" class="btn" disabled data-icon="swap" data-i18n="page.open_other"></button>
+  </header>
+  <p id="main-error" class="error-text main-error" role="alert" hidden></p>
+  <div class="tracks">
+    <div class="track" data-part="vocals">
+      <span class="track-name" data-i18n="page.part_vocals"></span>
+      <button id="mute-vocals" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_vocals" disabled>M</button>
+      <input id="gain-vocals" type="range" min="0" max="100" step="1" value="100" data-i18n-aria-label="page.gain_vocals">
+      <span id="gain-label-vocals" class="gain-label">100%</span>
+    </div>
+    <div class="track" data-part="drums">
+      <span class="track-name" data-i18n="page.part_drums"></span>
+      <button id="mute-drums" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_drums" disabled>M</button>
+      <input id="gain-drums" type="range" min="0" max="100" step="1" value="100" data-i18n-aria-label="page.gain_drums">
+      <span id="gain-label-drums" class="gain-label">100%</span>
+    </div>
+    <div class="track" data-part="bass">
+      <span class="track-name" data-i18n="page.part_bass"></span>
+      <button id="mute-bass" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_bass" disabled>M</button>
+      <input id="gain-bass" type="range" min="0" max="100" step="1" value="100" data-i18n-aria-label="page.gain_bass">
+      <span id="gain-label-bass" class="gain-label">100%</span>
+    </div>
+    <div class="track" data-part="other">
+      <span class="track-name" data-i18n="page.part_other"></span>
+      <button id="mute-other" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_other" disabled>M</button>
+      <input id="gain-other" type="range" min="0" max="100" step="1" value="100" data-i18n-aria-label="page.gain_other">
+      <span id="gain-label-other" class="gain-label">100%</span>
+    </div>
+  </div>
+  <div class="master" data-i18n-aria-label="page.master_name">
+    <span class="master-name" data-i18n="page.master_name"></span>
+    <input id="gain-master" type="range" min="0" max="200" step="1" value="100" data-i18n-aria-label="page.master_gain">
+    <span id="gain-label-master" class="gain-label">100%</span>
+  </div>
+  <footer class="transport">
+    <div class="seek-row">
+      <span id="time-pos" class="time">0:00</span>
+      <input id="seek" type="range" min="0" max="0" step="any" value="0" data-i18n-aria-label="page.seek" disabled>
+      <span id="time-dur" class="time">0:00</span>
+    </div>
+    <button id="btn-play" type="button" class="btn play" data-playing="false" disabled data-icon="play" data-i18n="page.play"></button>
+  </footer>
+</section>
+
+<!-- 書き出しの窓。画面の中央に重ねて出す（screen-main の外。部分の切り替えとは別に ui.js が hidden を決める）。
+     部品は全部ここに置き、ui.js は hidden と字だけを書き換える（要素は作らない） -->
+<div id="export-dialog" class="modal" role="dialog" aria-modal="true" data-i18n-aria-label="page.export_title" hidden>
+  <div class="modal-card">
+    <h2 class="modal-title" data-i18n="page.export_title"></h2>
+    <p id="export-song" class="export-song"></p>
+    <p class="sub" data-i18n="page.export_mix_title"></p>
+    <div class="export-mix">
+      <div class="export-mix-row" data-part="vocals"><span data-i18n="page.part_vocals"></span><span id="export-mix-vocals" class="export-mix-value"></span></div>
+      <div class="export-mix-row" data-part="drums"><span data-i18n="page.part_drums"></span><span id="export-mix-drums" class="export-mix-value"></span></div>
+      <div class="export-mix-row" data-part="bass"><span data-i18n="page.part_bass"></span><span id="export-mix-bass" class="export-mix-value"></span></div>
+      <div class="export-mix-row" data-part="other"><span data-i18n="page.part_other"></span><span id="export-mix-other" class="export-mix-value"></span></div>
+      <div class="export-mix-row export-mix-master"><span data-i18n="page.master_name"></span><span id="export-mix-master" class="export-mix-value"></span></div>
+    </div>
+    <p class="sub" data-i18n="page.export_format_label"></p>
+    <div class="export-formats">
+      <button id="export-fmt-mp3" type="button" class="btn fmt" aria-pressed="true" data-i18n="page.export_format_mp3"></button>
+      <button id="export-fmt-wav" type="button" class="btn fmt" aria-pressed="false" data-i18n="page.export_format_wav"></button>
+    </div>
+    <p class="sub" data-i18n="page.export_dest_label"></p>
+    <div class="export-dest-row">
+      <span id="export-dest" class="export-dest"></span>
+      <button id="export-pick" type="button" class="btn" disabled data-icon="folder-open" data-i18n="page.export_choose"></button>
+    </div>
+    <p id="export-message" class="error-text export-line" role="alert" hidden></p>
+    <div id="export-progress" class="export-progress" hidden>
+      <div id="export-bar" class="bar" data-indeterminate="false"><div id="export-bar-fill" class="bar-fill"></div></div>
+      <span id="export-percent" class="export-percent" hidden></span>
+    </div>
+    <div id="export-result" class="export-result" data-kind="none" role="status" hidden>
+      <p id="export-result-text" class="export-line"></p>
+      <p id="export-result-path" class="export-path" hidden></p>
+      <p id="export-result-clipped" class="export-line export-clipped" hidden></p>
+    </div>
+    <div class="row modal-actions">
+      <button id="export-start" type="button" class="btn primary" disabled data-icon="save" data-i18n="page.export_start"></button>
+      <button id="export-cancel" type="button" class="btn" disabled hidden data-icon="close" data-i18n="page.cancel"></button>
+      <button id="export-close" type="button" class="btn" disabled data-icon="close" data-i18n="page.export_close"></button>
+    </div>
+  </div>
+</div>
+
+<script type="application/json" id="i18n-catalog"></script>
+<script src="loader.js"></script>
+<script src="mixer.js"></script>
+<script src="ui_core.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

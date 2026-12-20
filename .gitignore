@@ -1,0 +1,27 @@
+# 曲のファイル（著作物。private のリポジトリにも入れない）
+MusicSource/
+*.mp3
+*.m4a
+*.wav
+*.flac
+
+# 環境と、実行すると増える物
+.venv/
+__pycache__/
+*.pyc
+_work/stems/
+_work/logs/
+
+# exe にまとめた物と、その途中の物（tools の作る命令で作り直せる）
+dist/
+build/
+installer/Output/
+
+# ショートカット（PC ごとの絶対パスを持つ。tools/make_shortcut.py で作り直せる）
+*.lnk
+tools/launch_error.txt
+
+# 控え・個人の設定
+*.bak
+*.bak.*
+.claude/

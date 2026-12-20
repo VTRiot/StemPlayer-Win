@@ -1,0 +1,174 @@
+# StemPlayer の辞書（日本語）。使う人が目にする文は、ここだけに書く。
+#
+# 形:
+#   - 1 言語 1 ファイル。ファイルの名前（拡張子なし）が言語の名前（設定 [i18n] language）
+#   - 鍵は「節.名前」（TOML の節）。コードと画面は、鍵の名前で文を取る
+#   - 値を差し込む所は {名前} と書く（名前は半角小文字・数字・_ 。語順は言語に合わせて自由に動かしてよい）。
+#     鍵ごとの差し込みの名前は、全部の言語で同じ（試験が見る）。{ と } は、差し込みの印のほかには使わない
+#   - 足りない鍵があると、その所に鍵の名前が出る。その事の知らせは、親の Python ではアプリの記録（app_events.jsonl）、
+#     分離の子では標準エラー、画面では console に出る（stemcore/i18n.py の頭の説明）。知らせの名前は、Python（親と子）では
+#     i18n_key_missing、画面（JavaScript）では i18n_missing。
+#     子の標準エラーの末尾は、分離が失敗したとき・止められなかったときだけ、親が記録に写す（そこに知らせの行が残っていれば入る）。
+#     また、文の所に出た鍵の名前は、画面に出た文を写す既存の記録（load_report の message など）に入る事がある
+#
+# 訳さない物（辞書に入れない）: 記録の出来事の名前・reason／README とコードの注釈／命令の使い方の文／
+#   自己試験のページ／窓の題と道具の名前「StemPlayer」／tools/ の台本の出す文／設定のファイルの説明
+
+# ---- 失敗の原因文（stemcore が作る。親は、子が通知した文をそのまま見せる）
+[error]
+ffmpeg_missing = "ffmpeg が見つかりません。README の手順 2 を見てください"
+decode_failed = "この曲を読めませんでした（MP3・m4a・WAV のファイルを選んでください）"
+too_short = "曲が短すぎるか、音が入っていません"
+net_blocked = "分離の途中で外へ接続しようとしたので、止めました"
+no_weights = "モデルのデータがありません。README の手順 4（`fetch-model`）を実行してください"
+check_failed = "分離の結果が元の曲と合いませんでした"
+unexpected = "分離の途中で失敗しました"
+# 原因文に、原因の詳細（ffmpeg が最後に言った行・止めた接続先・例外の最後の行）を続ける形
+with_detail = "{base}: {detail}"
+decode_timeout = "{base}（時間切れ）"
+unexpected_logged = "{message}（記録: {path}）"
+unexpected_exit = "{base}（終了コード {code}）"
+unexpected_exit_no_done = "{base}（終了コード {code}・完了の通知なし）"
+fetch_failed = "重みを取得できませんでした: {detail}"
+
+# ---- 分離の結果の検査（保存した 4 本を読み直して見る。{base} は error.check_failed の文）
+[check]
+bad_format = "{base}（{name}.wav の形式）"
+unreadable = "{base}（{name}.wav を読み直せません）"
+bad_length = "{base}（{name}.wav の長さ）"
+non_finite = "{base}（{name}.wav に有限でない値）"
+max_diff = "{base}（最大の差 {diff}）"
+
+# ---- 親（app/jobs.py）が画面に出す文
+[job]
+start_failed = "分離を始められませんでした"
+cancelled = "中止しました"
+not_exited = "分離のプロセスが終わらなかったので、止めました"
+output_not_closed = "分離の出力を最後まで読めませんでした"
+stuck = "分離の処理を止められませんでした。アプリを開き直してください"
+result_invalid = "分離の結果が不完全です"
+not_audio = "MP3・m4a・WAV のファイルを選んでください"
+load_timeout = "読み込みが終わりませんでした"
+load_failed = "読み込めませんでした"
+
+# ---- 結果のフォルダの検査（job.result_invalid の（…）の中身）
+[result]
+invalid = "{base}（{why}）"
+file_missing = "{name} がありません"
+file_unreadable = "{name} を読めません"
+meta_shape = "{name} の形が違います"
+job_missing = "ジョブの番号がありません"
+job_mismatch = "ジョブの番号が違います"
+samples_invalid = "サンプルの数が不正です"
+file_too_small = "{name} が小さすぎます"
+check_crashed = "結果の検査に失敗しました"
+
+# ---- 進み具合の表示
+[progress]
+prepare = "曲を読み取っています"
+compute = "分離しています"
+write = "書き出しています"
+cancel = "中止しています"
+load = "読み込んでいます"
+elapsed = "経過 {time}"
+remaining = "残り およそ {time}"
+min_sec = "{minutes} 分 {seconds} 秒"
+
+# ---- 書き出し（stemcore/mixdown.py が失敗の原因文を作る。詳細は ffmpeg の最後の 1 行）
+[export]
+stem_mismatch = "分離した 4 本を読めないか、長さが合わないので、書き出しませんでした"
+bad_config = "書き出しの設定が正しくありません"
+mp3_encoder_missing = "この ffmpeg は MP3 を書き出せません（libmp3lame が入っていません）。README の手順 2 を見てください"
+encoder_failed = "MP3 を書いている途中で ffmpeg が失敗しました"
+write_failed = "ファイルを書き出せませんでした"
+dest_appeared = "その名前のファイルが、後から出来ました。もう一度選んでください"
+default_name = "書き出し"
+unexpected = "書き出しの途中で失敗しました"
+# 書き出しの窓の結果の行（app/web/ui.js が引く）。出来た・切り落とした
+done = "書き出しました"
+done_clipped = "音が大きすぎる所が在ったので、切り落としました"
+# 書き出しが断られた・やめた理由の文。鍵の名前は、親が返す理由の名前（reason）に reason_ を付けた形。ui.js が名前から引く
+reason_locked = "この機能は、いまは使えません"
+reason_unknown_feature = "この機能は、この版にはありません"
+reason_busy = "ほかの書き出しが動いています"
+reason_no_destination = "先に、保存する場所を選んでください"
+reason_format_mismatch = "保存する場所を選んだ後に形式を替えました。保存する場所を選び直してください"
+reason_dest_is_source = "元の曲と同じ場所には書き出せません。別の名前か場所を選んでください"
+reason_dest_exists = "選んだ名前を形式に合わせて直すと、既に在るファイルと同じ名前になります。別の名前で、保存する場所を選び直してください"
+reason_dest_in_managed_dir = "そこは、StemPlayer が分けた結果などを置いているフォルダです。別のフォルダを選んでください"
+reason_request_failed = "うまくいきませんでした。少し待ってから、もう一度試してください"
+reason_pick_failed = "保存する場所を選ぶ窓を開けませんでした。もう一度試してください"
+reason_dialog_cancelled = "保存する場所は選ばれませんでした"
+reason_job_mismatch = "曲が替わったので、書き出せませんでした。窓を閉じて、もう一度開いてください"
+reason_no_result = "分けた結果が見つかりません。曲をもう一度開いてください"
+reason_bad_request = "書き出しの頼みが正しくありませんでした"
+reason_song_changed = "別の曲を開いたので、書き出しをやめました"
+reason_closing = "窓を閉じるので、書き出しをやめました"
+reason_user = "書き出しをやめました"
+reason_unknown = "書き出せませんでした（原因を読み取れませんでした）"
+
+# ---- OS の窓
+[dialog]
+# ファイルを選ぶ窓の絞り込みの名前。pywebview は、字・数字・空白だけを受ける（全角のかっこ・「・」は断られ、窓が開かない。H78）
+pick_song = "曲 MP3 m4a WAV"
+# 書き出しの保存の窓の絞り込みの名前（同じ制約。字・数字・空白だけ）
+save_mp3 = "MP3 音声ファイル"
+save_wav = "WAV 音声ファイル"
+
+# ---- 画面の静的な文字（app/web/index.html。配信口が index.html を出すときに、data-i18n の印の所へ入れる）
+[page]
+# 起動画面。JavaScript が動かなくても、この言語の文で出る
+splash_starting = "Starting StemPlayer…"
+splash_stuck = "画面を始められません。窓を閉じて、もう一度起こしてください。"
+# 曲を選ぶ画面
+select_prompt = "MP3・m4a・WAV を選んでください"
+select_hint = "この枠へ曲のファイルをドロップしても選べます"
+pick = "曲を選ぶ"
+start = "4 パートに分離する"
+# 待つ画面・曲の画面
+cancel = "中止"
+open_other = "別の曲を開く"
+# パートの名前（待つ画面の 4 本・曲の画面の 4 本の両方で使う）
+part_vocals = "ボーカル"
+part_drums = "ドラム"
+part_bass = "ベース"
+part_other = "その他"
+mute_vocals = "ボーカルをミュート"
+mute_drums = "ドラムをミュート"
+mute_bass = "ベースをミュート"
+mute_other = "その他をミュート"
+gain_vocals = "ボーカルの音量"
+gain_drums = "ドラムの音量"
+gain_bass = "ベースの音量"
+gain_other = "その他の音量"
+master_name = "全体の音量"
+master_gain = "全体の音量（100% が元の音量。それより上げると音が割れることがあります）"
+seek = "再生位置"
+play = "再生"
+pause = "一時停止"
+# 書き出し（P2-2）。メイン画面のボタンと鍵の印・書き出しの窓
+export_open = "書き出す"
+export_locked = "使えない"
+export_title = "書き出し"
+export_mix_title = "いまの混ぜ方"
+export_mix_muted = "ミュート"
+export_format_label = "形式"
+export_format_mp3 = "MP3"
+export_format_wav = "WAV"
+export_dest_label = "保存する場所"
+export_dest_empty = "まだ選んでいません"
+export_choose = "選ぶ…"
+export_start = "書き出す"
+export_close = "閉じる"
+export_ok = "OK"
+
+# ---- 画面（JavaScript）が、親との通信や音の読み込みの失敗で出す文。app/web/ui_core.js が鍵で引く
+# （通信できない・読み込みの失敗の kind ごとの文。「分離の処理を止められませんでした…」は job.stuck、
+#  「中止しています」「読み込んでいます」は progress.cancel・progress.load を使い回す）
+[screen]
+offline = "アプリと通信できません。アプリを開き直してください"
+load_not_found = "音のデータが見つかりませんでした。もう一度曲を選んでください"
+load_http = "音のデータを読み込めませんでした（アプリの返事が正しくありません）"
+load_network = "音のデータを読み込めませんでした（通信が途中で切れました）"
+load_bad_data = "音のデータが壊れていて読み込めませんでした"
+load_other = "音を準備できませんでした"
