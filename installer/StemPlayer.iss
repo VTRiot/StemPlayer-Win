@@ -4,7 +4,7 @@
 ; 日本語: 版は config\default.toml の [window] version と同じ値を /DAppVersion で渡す。
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "1.0.0"
 #endif
 #ifndef AppPublisher
   #define AppPublisher "VTRiot"

@@ -66,7 +66,7 @@ poll_sec = 0.05              # 止める合図を見る間隔（性能の値。�
 [window]
 # 窓（app/main.py。M3-B4）。大きさ・名前は見た目の値で、合否には効かない。
 title = "StemPlayer"
-version = "0.1.0"            # バージョンの番号。窓の題に「StemPlayer 0.1.0」と出る（題を組むのは app/main.py の window_title の 1 か所）。置き場の exe を入れ替えるたびに上げる（どの版を触っているかを、タイトルバーで見分けるため）
+version = "1.0.0"            # バージョンの番号。窓の題に「StemPlayer 1.0.0」と出る（題を組むのは app/main.py の window_title の 1 か所）。置き場の exe を入れ替えるたびに上げる（どの版を触っているかを、タイトルバーで見分けるため）
 width = 1100
 height = 720
 min_width = 760

@@ -123,10 +123,10 @@ Build the app folder (PyInstaller). It takes about 2.5 minutes, and the result i
 Then build the installer with [Inno Setup 6](https://jrsoftware.org/isinfo.php). Pass the same version as `[window] version` in `config\default.toml`. In PowerShell, in the `installer` folder:
 
 ```powershell
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.0 /DLicenseFile=..\LICENSE StemPlayer.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.0 /DLicenseFile=..\LICENSE StemPlayer.iss
 ```
 
-The result is `installer\Output\StemPlayer-Setup-0.1.0.exe`. The license passed with `/DLicenseFile` is shown during setup and installed with the app. More details (the exe, where logs are written, replacing a running copy) are in the Japanese README, "exe で使う".
+The result is `installer\Output\StemPlayer-Setup-1.0.0.exe`. The license passed with `/DLicenseFile` is shown during setup and installed with the app. More details (the exe, where logs are written, replacing a running copy) are in the Japanese README, "exe で使う".
 
 ## Troubleshooting
 

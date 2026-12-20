@@ -69,7 +69,7 @@ ICON_THREAD_NAME = "app-window-icon"  # アイコンを付ける係の名前（�
 
 
 def window_title(wcfg: dict | None = None, suffix: str = "") -> str:
-    """窓の題（タイトルバーの字）。名前とバージョンの番号を並べる（例: 「StemPlayer 0.1.0」。いま触っている exe がどの版かを
+    """窓の題（タイトルバーの字）。名前とバージョンの番号を並べる（例: 「StemPlayer 1.0.0」。いま触っている exe がどの版かを
     タイトルバーで見分ける）。題を組むのは、ここ 1 か所（窓の確かめの台本も、題で窓を探すので、ここから取る）。`suffix` は自己試験の窓の印。"""
     wcfg = config.load()["window"] if wcfg is None else wcfg
     return " ".join(part for part in (wcfg["title"], wcfg["version"], suffix) if part)

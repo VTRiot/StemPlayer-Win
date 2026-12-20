@@ -211,7 +211,7 @@ StemPlayer を、ダブルクリックで起きる exe にまとめられます�
 
 起こし方: `dist\StemPlayer\StemPlayer.exe` をダブルクリックします。開発の起こし方（ソース手順 5）と同じ引数（`--open` など）を渡せます。パスの引数に相対のパスを渡したときは、exe では、起こした所（コマンドを打った所・ショートカットの作業フォルダ）から解きます。
 
-どの版かの見分け方: 窓のタイトルバーに、名前とバージョンの番号が出ます（例: `StemPlayer 0.1.0`）。番号は `config\default.toml` の `[window]` の `version` です（exe を作り直して入れ替えるたびに上げます）。
+どの版かの見分け方: 窓のタイトルバーに、名前とバージョンの番号が出ます（例: `StemPlayer 1.0.0`）。番号は `config\default.toml` の `[window]` の `version` です（exe を作り直して入れ替えるたびに上げます）。
 
 exe に入っていない物（使う人の PC にあるものを使います）: ffmpeg（PATH から探します。手順 2）・モデルの重み（手順 4 で取る）。
 
@@ -270,10 +270,10 @@ StemPlayer が動いていないときは、作るだけで、起こしません
 配る `StemPlayer-Setup-<版>.exe` は、上の「exe で使う」で作った `dist\StemPlayer\` を、[Inno Setup 6](https://jrsoftware.org/isinfo.php) でまとめて作ります。台本は `installer\StemPlayer.iss` です。版は、`config\default.toml` の `[window]` の `version` と同じ値を渡します。`installer` フォルダで、PowerShell から次を打ちます（`ISCC.exe` は Inno Setup の入れ先にあります）。
 
 ```powershell
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.0 /DLicenseFile=..\LICENSE StemPlayer.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.0 /DLicenseFile=..\LICENSE StemPlayer.iss
 ```
 
-できる物は `installer\Output\StemPlayer-Setup-0.1.0.exe` です（`installer/Output/` はリポジトリに入りません）。`/DLicenseFile` で渡した `LICENSE` は、入れる途中の画面に出て、入れ先にも置かれます。インストーラーには、`dist\StemPlayer\` の中身・`README.md`・`README.en.md`・`LICENSE`・`THIRD_PARTY_NOTICES.md`・`licenses\` が入ります。
+できる物は `installer\Output\StemPlayer-Setup-1.0.0.exe` です（`installer/Output/` はリポジトリに入りません）。`/DLicenseFile` で渡した `LICENSE` は、入れる途中の画面に出て、入れ先にも置かれます。インストーラーには、`dist\StemPlayer\` の中身・`README.md`・`README.en.md`・`LICENSE`・`THIRD_PARTY_NOTICES.md`・`licenses\` が入ります。
 
 ## 言語を足すとき
 
