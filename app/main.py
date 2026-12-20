@@ -48,6 +48,7 @@ from typing import Any, Callable
 from stemcore import config
 from stemcore.i18n import t
 
+from . import settings
 from .jobs import JobManager
 from .server import AppServer, SelfTestBench
 
@@ -229,8 +230,10 @@ class App:
     def __init__(self, manager: JobManager, wv: Any, *, open_path: str | None = None,  # noqa: ANN401
                  server_factory: Callable[..., AppServer] = AppServer,
                  icon_setter: Callable[[Any], None] | None = None,
-                 restore_path: str | None = None) -> None:
+                 restore_path: str | None = None,
+                 song_start_dir: Callable[[], str | None] = settings.song_start_dir) -> None:
         self.manager = manager
+        self.song_start_dir = song_start_dir  # 曲を選ぶ窓の始めの場所を返す口（既定は設定のファイル。試験は差し替える）
         self.wv = wv
         self.open_path = open_path
         self.restore_path = restore_path
@@ -314,8 +317,14 @@ class App:
         # 窓の部品（pywebview の parse_file_type）は、名前に「字・数字・下線・空白」しか受けない（ほかの字が 1 つでも在ると、窓が開かない。H78）。
         # 辞書の文に受けない字が在っても（鍵が無いときに返る鍵の名前「dialog.pick_song」のピリオドを含む）、空白に替えて、窓は必ず開く
         label = PICK_LABEL_REJECTED.sub(" ", t("dialog.pick_song")).strip()
+        # 始めの場所: 設定の曲のフォルダ → 使う人のミュージックのフォルダ → 渡さない。必ず渡す事で、OS が覚えている
+        # 「このアプリが最後に使った場所」（書き出しの後は書き出し先）から始まらない
+        kw: dict[str, Any] = {}
+        start_dir = self.song_start_dir()
+        if start_dir:
+            kw["directory"] = start_dir
         picked = win.create_file_dialog(self.wv.FileDialog.OPEN, allow_multiple=False,
-                                        file_types=(f"{label} ({pattern})",))
+                                        file_types=(f"{label} ({pattern})",), **kw)
         self.manager.log.write("pick_dialog", chosen=bool(picked))
         return str(picked[0]) if picked else None
 

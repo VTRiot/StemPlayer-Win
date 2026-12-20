@@ -161,6 +161,7 @@ DATA_ROOT_USES = {
     "stemcore/cli.py": 1,      # 予期しない失敗の記録
     "app/jobs.py": 5,          # configured_logs_dir・stems_root の既定・child_cwd（mkdir と return の 2 行）・済んだ結果の控えの既定（for_app）
     "app/main.py": 1,          # 自己試験の結果の既定
+    "app/settings.py": 1,      # 既定のフォルダの設定のファイル（settings.json）の置き場
 }
 
 

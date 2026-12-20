@@ -73,10 +73,16 @@ RevealFn = Callable[[str], None]
 
 def _launch_explorer(path: str) -> None:
     """エクスプローラーで、ファイルのあるフォルダを開き、そのファイルを選んだ状態にする。
-    シェルを通さず、引数の配列で起こす（パスの文字が命令として読まれない）。待たない（エクスプローラーは終わりの値を当てにできない）。
-    起こせなければ OSError。"""
+    シェルは通さない。命令の行は、自分で組んだ 1 本の文字列で渡す: エクスプローラーは `/select,"<パス>"` の形（パスだけを引用符で囲む）
+    しか読まない。引数の配列で渡すと、`/select,` ごと引用符で囲まれて、既定のフォルダが開いてしまう。
+    Windows のファイルの名前に引用符は使えないので、パスの文字が引用符を閉じる事は無い（念のため、在れば断る）。
+    待たない（エクスプローラーは終わりの値を当てにできない）。起こせなければ OSError。"""
+    norm = os.path.normpath(path)
+    if '"' in norm:
+        raise OSError("path contains a quote")
     root = os.environ.get("SystemRoot") or "C:\\Windows"
-    subprocess.Popen([os.path.join(root, "explorer.exe"), "/select," + os.path.normpath(path)],
+    exe = os.path.join(root, "explorer.exe")
+    subprocess.Popen(f'"{exe}" /select,"{norm}"',
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
 
 
@@ -155,8 +161,10 @@ class ExportManager:
     def __init__(self, manager: JobManager, gate: FeatureGate, *, saver: SaverFn | None = None,
                  run: Callable[..., mixdown.ExportOutcome] = mixdown.export_mix,
                  job_factory: Callable[[], Any] = WinJob, popen: Callable[..., Any] = subprocess.Popen,
-                 config: dict | None = None, reveal: RevealFn = _launch_explorer) -> None:
+                 config: dict | None = None, reveal: RevealFn = _launch_explorer,
+                 export_dir: Callable[[], str | None] | None = None) -> None:
         self._mgr = manager
+        self._export_dir = export_dir  # 設定で決めた書き出し先を返す口（決めていなければ None を返す）。試験が差し替える口
         self._gate = gate
         self._saver = saver
         self._reveal = reveal   # 「フォルダを開く」で起こす道具。試験が差し替える口
@@ -251,8 +259,12 @@ class ExportManager:
         failed = False
         try:
             suggested = _suggest_name(in_path.stem, t("export.default_name"), fmt)
-            # 始めの場所: 前に書き出した場所が在ればそこ。無い・消えていれば曲の場所（ファイルの照会は、錠の外）
-            if start_dir is None or not os.path.isdir(start_dir):
+            # 始めの場所の順: 設定で決めた書き出し先（フォルダが在るとき）→ 前に書き出した場所（在るとき）→ 曲の場所
+            # （ファイルの照会は、錠の外）
+            configured = self._configured_export_dir()
+            if configured is not None:
+                start_dir = configured
+            elif start_dir is None or not os.path.isdir(start_dir):
                 start_dir = str(in_path.parent) if in_path.parent.is_dir() else None
             picked = saver(suggested, fmt, start_dir)
             if picked:
@@ -294,6 +306,17 @@ class ExportManager:
                     self._pick_n += 1
                     self._last_pick = {"n": self._pick_n, "job": job, "accepted": result[0], "reason": result[1]}
         return result
+
+    def _configured_export_dir(self) -> str | None:
+        """設定で決めた書き出し先（口が返した文字列で、いまそのフォルダが在るときだけ）。口が無い・決めていない・例外のときは None
+        （保存の窓は今までの順で始まる。ここの失敗で、窓の予約を残さない）。ファイルを調べるので、錠の外で呼ぶ。"""
+        if self._export_dir is None:
+            return None
+        try:
+            value = self._export_dir()
+            return value if isinstance(value, str) and value and os.path.isdir(value) else None
+        except Exception:  # noqa: BLE001
+            return None
 
     def _dest_refusal(self, dest: Path, chosen: Path) -> str | None:
         """保存先として置いてはいけない理由（無ければ None）。ファイルを調べるので、錠の外で呼ぶ。

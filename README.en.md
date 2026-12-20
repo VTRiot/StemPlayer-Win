@@ -33,7 +33,7 @@ StemPlayer is a Windows tool for practicing singing or an instrument. It splits 
 
 Download `StemPlayer-Setup-<version>.exe` from the Releases page of this repository and run it. The installer is not code-signed, so Windows SmartScreen shows "Windows protected your PC". Click "More info", then "Run anyway". (To run from source instead, see "Run from source" below.)
 
-The installer needs no administrator rights and no Python. It installs into `%LOCALAPPDATA%\Programs\StemPlayer` (you can change the folder). It shows the license (`LICENSE`) during setup; you agree to it to continue. It adds a Start menu shortcut (a desktop shortcut is optional), and offers two choices: "Download the separation model data now" (ticked by default, see Step 4) and "Launch StemPlayer" on the last page. The screens are in English or Japanese. If ffmpeg is not on `PATH`, the last page tells you (Step 2). Uninstall it from "Apps" in Windows Settings: only the install folder is removed. Your separated songs and logs (`%LOCALAPPDATA%\StemPlayer`) and the downloaded model data are kept; delete them yourself if you no longer need them.
+The installer needs no administrator rights and no Python. It installs into `%LOCALAPPDATA%\Programs\StemPlayer` (you can change the folder). It shows the license (`LICENSE`) during setup; you agree to it to continue. It adds a Start menu shortcut (a desktop shortcut is optional), and shows a folder screen: choose your songs folder and the folder exports should start in, and the song picker and the save dialog always start there (both default to your Music folder). It also offers two choices: "Download the separation model data now" (ticked by default, see Step 4) and "Launch StemPlayer" on the last page. The screens are in English or Japanese. If ffmpeg is not on `PATH`, the last page tells you (Step 2). Uninstall it from "Apps" in Windows Settings: only the install folder is removed. Your separated songs and logs (`%LOCALAPPDATA%\StemPlayer`) and the downloaded model data are kept; delete them yourself if you no longer need them.
 
 ### Step 2: Install ffmpeg
 
@@ -73,6 +73,8 @@ Start "StemPlayer" from the Start menu (or run `StemPlayer.exe`).
 6. "Export" (top of the song screen) writes the current mix to one MP3 or WAV file. When it finishes, "Open folder" opens the folder in File Explorer with the new file selected.
 
 Separated results are kept under `_work/stems/` (installed app: `%LOCALAPPDATA%\StemPlayer`), about 310 MB per song. You can delete those folders when you no longer need them.
+
+To change the default folders later, run the installer again, or edit `%LOCALAPPDATA%\StemPlayer\settings.json` (`music_dir` is the songs folder, `export_dir` is the export folder). There is no settings screen inside the app yet.
 
 ## Songs and copyright
 

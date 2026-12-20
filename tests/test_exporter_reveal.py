@@ -106,8 +106,9 @@ def test_reveal_refuses_after_the_window_closes(kit, tmp_path):  # noqa: F811
     assert fake.calls == []
 
 
-def test_default_launcher_uses_an_argument_list_without_a_shell(monkeypatch, tmp_path):
-    """既定の起こし方: シェルを通さない引数の配列。先頭は explorer.exe、2 つ目は `/select,` ＋パス。本物は起こさない。"""
+def test_default_launcher_quotes_only_the_path_and_uses_no_shell(monkeypatch, tmp_path):
+    """既定の起こし方: シェルを通さない 1 本の命令の行。`"explorer.exe" /select,"<パス>"` の形で、引用符で囲むのはパスだけ
+    （`/select,` ごと囲むと、エクスプローラーは既定のフォルダを開く）。本物は起こさない。"""
     seen: dict = {}
 
     def fake_popen(args, **kw):  # noqa: ANN001, ANN003, ANN202
@@ -117,9 +118,10 @@ def test_default_launcher_uses_an_argument_list_without_a_shell(monkeypatch, tmp
     monkeypatch.setattr(exporter.subprocess, "Popen", fake_popen)
     target = str(tmp_path / "a b" / "song, one.mp3")
     exporter._launch_explorer(target)
-    assert isinstance(seen["args"], list) and len(seen["args"]) == 2
-    assert os.path.basename(seen["args"][0]).lower() == "explorer.exe"
-    assert seen["args"][1] == "/select," + os.path.normpath(target)
+    line = seen["args"]
+    assert isinstance(line, str)
+    assert line.lower().startswith('"') and 'explorer.exe" /select,"' in line.lower()
+    assert line.endswith('/select,"' + os.path.normpath(target) + '"')
     assert not seen["kw"].get("shell")
     assert seen["kw"]["stdin"] == subprocess.DEVNULL
 

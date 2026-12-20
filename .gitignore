@@ -11,6 +11,7 @@ __pycache__/
 *.pyc
 _work/stems/
 _work/logs/
+settings.json
 
 # exe にまとめた物と、その途中の物（tools の作る命令で作り直せる）
 dist/

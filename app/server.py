@@ -61,6 +61,7 @@ from .exporter import REASON_BAD_REQUEST as BAD_REQUEST
 from .exporter import ExportManager
 from .features import FeatureGate
 from .jobs import STATE_A, STATE_D, STATE_R, JobManager
+from . import settings
 
 HOST = "127.0.0.1"  # 真の定数: 外のアドレスからつながせない約束（計画 §3-4）
 SERVED_STATES = (STATE_D, STATE_R)  # 結果のフォルダを出してよい親の状態
@@ -383,13 +384,15 @@ class AppServer:
     def __init__(self, manager: JobManager, *, web_dir: Path | str | None = None,
                  picker: Callable[[], str | None] | None = None, token: str | None = None,
                  selftest: SelfTestBench | None = None, features: FeatureGate | None = None,
-                 export: ExportManager | None = None) -> None:
+                 export: ExportManager | None = None,
+                 export_dir: Callable[[], str | None] | None = settings.export_dir) -> None:
         cfg = config.load()["server"]
         self.manager = manager
         # 機能の口と書き出しの管理は、ここで 1 つずつ作る（ExportManager は作った時に親へ知らせの先を足し、外す口は無いので、2 つ作らない）。
         # 保存の窓は、窓の側が後から `set_saver` で渡す。試験は作った物を渡してよい
         self.features = features if features is not None else FeatureGate()
-        self.export = export if export is not None else ExportManager(manager, self.features)
+        # 保存の窓の始めの場所の「設定で決めた書き出し先」は、読む口（既定は設定のファイルを読む物。試験は差し替える）を渡す
+        self.export = export if export is not None else ExportManager(manager, self.features, export_dir=export_dir)
         self.selftest = selftest  # 自己試験の起動のときだけある。無ければ、selftest の経路はどれも 404
         self.web_dir = Path(web_dir) if web_dir else config.REPO_ROOT / cfg["web_dir"]
         self.picker = picker
