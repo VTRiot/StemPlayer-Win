@@ -70,7 +70,9 @@ Name: "{group}\StemPlayer"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\StemPlayer"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,StemPlayer}"; Flags: nowait postinstall skipifsilent
+; Launch through the shell (explorer.exe), not as a child of the installer. A first launch as the installer's
+; child failed to start ffmpeg and then crashed the window; a launch from the Start menu did not.
+Filename: "{win}\explorer.exe"; Parameters: """{app}\{#AppExe}"""; Description: "{cm:LaunchProgram,StemPlayer}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function DataRoot: String;

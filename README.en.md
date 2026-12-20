@@ -1,3 +1,5 @@
+![StemPlayer](docs/banner.png)
+
 [日本語](README.md)
 
 # StemPlayer
@@ -5,7 +7,7 @@
 StemPlayer is a Windows tool for practicing singing or an instrument. It splits a song you already have (MP3, m4a, WAV) into four parts (vocals, drums, bass, other) and plays them back with a volume control for each part.
 
 - Separation runs on your own PC, on the CPU only (Demucs). No GPU is needed.
-- Your songs never leave your PC. The only network access is the one-time download of the separation model data (Step 4). Nothing is sent while a song is being separated.
+- Your songs are processed on your PC only. Nothing is uploaded.
 - Free for personal, non-commercial use. Commercial use is not allowed (see "License" below).
 
 ## What it does
