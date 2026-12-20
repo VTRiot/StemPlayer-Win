@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from stemcore import config, decode, errors
+from stemcore import config, decode, errors, i18n
 from stemcore.errors import StemError
 
 
@@ -187,6 +187,75 @@ def test_decode_cut_is_readable(cut30):
     d = decode.decode_mp3(cut30)
     sr = config.load()["audio"]["sample_rate"]
     assert d.samples.shape[0] / sr == pytest.approx(config.load()["tests"]["cut_length_sec"], abs=config.load()["tests"]["cut_length_tolerance_sec"])
+
+
+# ---------------------------------------------------------------- ffmpeg を起こせなかった時（やり直しと、別の文）
+LAUNCH_FAILED_ERR = b"Shim: Could not create process with command '\"C:\\x\\ffmpeg.exe\" -v error'"
+
+
+def _fake_ffmpeg(monkeypatch, results):
+    """ffmpeg を起こす所（`_run_ffmpeg`）を、順に返事する偽物にする。呼ばれた回数と、待った秒を返す。"""
+    seen = {"runs": 0, "sleeps": []}
+
+    def run(args, timeout):  # noqa: ANN001, ANN202
+        r = results[min(seen["runs"], len(results) - 1)]
+        seen["runs"] += 1
+        return r
+
+    monkeypatch.setattr(decode, "_run_ffmpeg", run)
+    monkeypatch.setattr(decode, "_sleep", lambda sec: seen["sleeps"].append(sec))
+    monkeypatch.setattr(decode.shutil, "which", lambda name: "ffmpeg")
+    return seen
+
+
+def _proc(returncode, stderr=b"", stdout=b""):
+    return subprocess.CompletedProcess(["ffmpeg"], returncode, stdout=stdout, stderr=stderr)
+
+
+def _good_pcm():
+    a = config.load()["audio"]
+    n = int(a["sample_rate"] * (a["min_duration_sec"] + 1))
+    return b"\x00" * (n * a["channels"] * 4)
+
+
+def test_decode_retry_settings_are_in_the_config():
+    d = config.load()["decode"]
+    assert isinstance(d["launch_retry_count"], int) and d["launch_retry_count"] >= 1
+    assert d["launch_retry_wait_sec"] > 0
+
+
+def test_decode_retries_once_when_ffmpeg_could_not_be_started_then_succeeds(tmp_path, monkeypatch):
+    seen = _fake_ffmpeg(monkeypatch, [_proc(1, LAUNCH_FAILED_ERR), _proc(0, stdout=_good_pcm())])
+    d = decode.decode_audio(tmp_path / "a.mp3")
+    assert d.samples.shape[1] == config.load()["audio"]["channels"]
+    assert seen["runs"] == 2 and seen["sleeps"] == [config.load()["decode"]["launch_retry_wait_sec"]]
+
+
+def test_decode_launch_failure_after_retries_gets_its_own_sentence_not_the_song_sentence(tmp_path, monkeypatch):
+    seen = _fake_ffmpeg(monkeypatch, [_proc(1, LAUNCH_FAILED_ERR)])
+    with pytest.raises(StemError) as e:
+        decode.decode_audio(tmp_path / "a.mp3")
+    assert e.value.code == errors.FFMPEG_LAUNCH_FAILED
+    assert e.value.message == i18n.t("error.ffmpeg_launch_failed")
+    assert errors.MSG_DECODE_FAILED not in e.value.message and "Could not create process" not in e.value.message
+    assert seen["runs"] == 1 + config.load()["decode"]["launch_retry_count"]
+    assert len(seen["sleeps"]) == config.load()["decode"]["launch_retry_count"]
+
+
+def test_decode_song_unreadable_is_not_retried_and_keeps_the_old_sentence(tmp_path, monkeypatch):
+    """ffmpeg が曲を読めなかった時（今までの動き）: やり直さず、曲が読めなかった文に、ffmpeg の最後の行が付く。"""
+    seen = _fake_ffmpeg(monkeypatch, [_proc(1, b"x.mp3: Invalid data found when processing input\n")])
+    with pytest.raises(StemError) as e:
+        decode.decode_audio(tmp_path / "a.mp3")
+    assert e.value.code == errors.DECODE_FAILED
+    assert errors.MSG_DECODE_FAILED in e.value.message and "Invalid data found" in e.value.message
+    assert seen["runs"] == 1 and seen["sleeps"] == []
+
+
+def test_decode_success_is_not_retried(tmp_path, monkeypatch):
+    seen = _fake_ffmpeg(monkeypatch, [_proc(0, LAUNCH_FAILED_ERR, _good_pcm())])   # 出力に目印があっても、0 で終われば読めた
+    decode.decode_audio(tmp_path / "a.mp3")
+    assert seen["runs"] == 1 and seen["sleeps"] == []
 
 
 def test_decode_nonexistent_file(tmp_path):

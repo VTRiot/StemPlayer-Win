@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,6 +60,34 @@ def _last_line(raw: bytes) -> str:
     return lines[-1] if lines else ""
 
 
+# ffmpeg を呼び出す側の入口（shim 型の起動の道具）が、本物の ffmpeg を起こせなかった時に言う文の目印。
+# ffmpeg 自身が曲を読めなかった時の文ではない（その時は今までどおり、曲が読めなかった文を出す）
+_LAUNCH_FAILED_MARK = "could not create process"
+
+
+def _launch_failed(raw: bytes) -> bool:
+    return _LAUNCH_FAILED_MARK in raw.decode(errors="replace").lower()
+
+
+def _sleep(sec: float) -> None:
+    # 試験が差し替える口（待たずに、待つ長さだけを見る）
+    time.sleep(sec)
+
+
+def _run_with_launch_retry(args: list[str], decode_cfg: dict) -> subprocess.CompletedProcess:
+    """ffmpeg を起こす。0 以外で終わり、出力に「起こせなかった」の目印がある時だけ、短く待って決まった回数やり直す
+    （起動した直後の環境の揺れで 1 度だけ起こせない事があるため）。曲が読めなかった失敗は、やり直さない。"""
+    retries = decode_cfg["launch_retry_count"]
+    wait = decode_cfg["launch_retry_wait_sec"]
+    r = _run_ffmpeg(args, decode_cfg["timeout_sec"])
+    for _ in range(retries):
+        if r.returncode == 0 or not _launch_failed(r.stderr):
+            break
+        _sleep(wait)
+        r = _run_ffmpeg(args, decode_cfg["timeout_sec"])
+    return r
+
+
 def decode_audio(path: Path | str) -> Decoded:
     """MP3・m4a・WAV を読む（拡張子で入れ物を決め打ち）。失敗は StemError（ffmpeg が無い／読めない／短すぎる）。"""
     cfg = config.load()
@@ -66,12 +95,14 @@ def decode_audio(path: Path | str) -> Decoded:
     if ffmpeg is None:
         raise StemError(errors.FFMPEG_MISSING, t("error.ffmpeg_missing"))
     try:
-        r = _run_ffmpeg(build_args(ffmpeg, path), cfg["decode"]["timeout_sec"])
+        r = _run_with_launch_retry(build_args(ffmpeg, path), cfg["decode"])
     except subprocess.TimeoutExpired:
         raise StemError(errors.DECODE_FAILED, t("error.decode_timeout", base=t("error.decode_failed"))) from None
     except FileNotFoundError:
         raise StemError(errors.FFMPEG_MISSING, t("error.ffmpeg_missing")) from None
     if r.returncode != 0:
+        if _launch_failed(r.stderr):  # やり直しても起こせなかった: 曲のせいに見える文を出さない
+            raise StemError(errors.FFMPEG_LAUNCH_FAILED, t("error.ffmpeg_launch_failed"))
         tail = _last_line(r.stderr)
         base = t("error.decode_failed")
         raise StemError(errors.DECODE_FAILED, t("error.with_detail", base=base, detail=tail) if tail else base)

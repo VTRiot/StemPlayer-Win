@@ -70,7 +70,7 @@ Start "StemPlayer" from the Start menu (or run `StemPlayer.exe`).
 3. Four sliders appear: Vocals, Drums, Bass, Other. At 100% with nothing muted (and Master Volume at 100%) you hear the original song. Move the sliders to keep only the parts you want. The "M" button left of a slider mutes that part. Opening another song resets the four parts to 100% and un-mutes them; Master Volume stays.
 4. Press "Play". Use the Position bar to jump around.
 5. Open another song with "Open Another Song".
-6. "Export" (top of the song screen) writes the current mix to one MP3 or WAV file.
+6. "Export" (top of the song screen) writes the current mix to one MP3 or WAV file. When it finishes, "Open folder" opens the folder in File Explorer with the new file selected.
 
 Separated results are kept under `_work/stems/` (installed app: `%LOCALAPPDATA%\StemPlayer`), about 310 MB per song. You can delete those folders when you no longer need them.
 
@@ -136,4 +136,6 @@ The result is `installer\Output\StemPlayer-Setup-0.1.0.exe`. The license passed 
 | "Could not fetch the weights" | Check your Internet connection and run Step 4 again |
 | The window does not open | The WebView2 Runtime may be missing. Install the Microsoft Edge WebView2 Runtime (Step 3) |
 | MP3 export says "This ffmpeg cannot write MP3" | Your ffmpeg has no libmp3lame. Install one that has it (Step 2), or export WAV |
+| "Could not start ffmpeg. Close the app, open it again, and try once more" | ffmpeg could not be started (the song is not the problem). Reopen the app and pick the same song again |
+| It failed on the very first try, or the window closed | Open StemPlayer again from the Start menu and try once more |
 | Separation stopped or failed | The window returns to the song screen. Pick the song again and press "Separate into 4 Stems"; it restarts from the beginning |

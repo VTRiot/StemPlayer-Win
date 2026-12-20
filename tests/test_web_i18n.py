@@ -46,6 +46,8 @@ ADDED_SINCE_BASE = {
         "書き出し（P2-2）: メイン画面の「書き出す」のボタン（B3b）",
     "html/body/div#export-dialog":
         "書き出し（P2-2）: 画面の中央の書き出しの窓。中の部品の全部（B3b）",
+    "html/body/section#screen-select/div#drop-zone/div#select-busy":
+        "選ぶ画面の「動いています」の印（返事を待つ間だけ出る）",
 }
 
 
@@ -651,7 +653,8 @@ def test_added_since_base_covers_only_the_named_elements():
         assert not _added(where), where
     # 抜き取りの確かめ: 名指しした要素の外に字が増えた物は、抜かれずに残る
     items = [{"where": f"{top}/button#btn-export", "text": "a"}, {"where": f"{top}/button#btn-new", "text": "b"},
-             {"where": "html/body/div#export-dialog", "text": "c"}, {"where": f"{top}/span#export-lock", "text": "d"}]
+             {"where": "html/body/div#export-dialog", "text": "c"}, {"where": f"{top}/span#export-lock", "text": "d"},
+             {"where": "html/body/section#screen-select/div#drop-zone/div#select-busy/p.sub", "text": "e"}]
     assert [e["text"] for e in _without_added(items, lambda e: e["where"])] == ["b"]
 
 

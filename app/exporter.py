@@ -42,6 +42,8 @@ REASON_DEST_EXISTS = "dest_exists"                    # 拡張子を直した後
 REASON_DEST_IN_MANAGED_DIR = "dest_in_managed_dir"    # アプリが管理するフォルダ（結果の根・控えの根とその下）の中
 REASON_DIALOG_CANCELLED = "dialog_cancelled"
 REASON_PICK_FAILED = "pick_failed"                    # 保存の窓・保存先の照会が例外で落ちた（使う人が「選ばなかった」のとは別）
+REASON_FILE_MISSING = "file_missing"                  # 「フォルダを開く」: 出来たはずのファイルが、もう無い
+REASON_OPEN_FAILED = "open_failed"                    # 「フォルダを開く」: エクスプローラーを起こせなかった
 # 口の理由（locked・unknown_feature）は features.py の名前をそのまま返す
 
 # 状態の返事の status
@@ -66,6 +68,16 @@ _BAD_NAME_CHARS = set('<>:"/\\|?*')
 _BAD_NAME_TAIL = " ."
 
 SaverFn = Callable[[str, str, "str | None"], "str | None"]
+RevealFn = Callable[[str], None]
+
+
+def _launch_explorer(path: str) -> None:
+    """エクスプローラーで、ファイルのあるフォルダを開き、そのファイルを選んだ状態にする。
+    シェルを通さず、引数の配列で起こす（パスの文字が命令として読まれない）。待たない（エクスプローラーは終わりの値を当てにできない）。
+    起こせなければ OSError。"""
+    root = os.environ.get("SystemRoot") or "C:\\Windows"
+    subprocess.Popen([os.path.join(root, "explorer.exe"), "/select," + os.path.normpath(path)],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
 
 
 class _ProcHandle:
@@ -143,10 +155,11 @@ class ExportManager:
     def __init__(self, manager: JobManager, gate: FeatureGate, *, saver: SaverFn | None = None,
                  run: Callable[..., mixdown.ExportOutcome] = mixdown.export_mix,
                  job_factory: Callable[[], Any] = WinJob, popen: Callable[..., Any] = subprocess.Popen,
-                 config: dict | None = None) -> None:
+                 config: dict | None = None, reveal: RevealFn = _launch_explorer) -> None:
         self._mgr = manager
         self._gate = gate
         self._saver = saver
+        self._reveal = reveal   # 「フォルダを開く」で起こす道具。試験が差し替える口
         self._run_fn = run
         self._job_factory = job_factory
         self._popen = popen
@@ -375,6 +388,34 @@ class ExportManager:
             arm = self._signal_locked(run, CANCEL_USER)
         self._arm_force_stop(run, arm)
         return True
+
+    # ------------------------------------------------------------------ 入口 3: 出来たファイルのフォルダを開く
+    def reveal(self, job: Any) -> tuple[bool, str | None]:  # noqa: ANN401
+        """出来たファイルを選んだ状態で、そのフォルダをエクスプローラーで開く。戻り値 (受けたか, 断る理由)。
+        開く相手は、この管理が覚えている「出来たファイルのパス」だけ（画面からパスの文字は受け取らない）。
+        出来た回が無い・番号が違う・ファイルがもう無い時は、開かずに断る。"""
+        ans = self._gate.ask(EXPORT)  # 口: 動く前に聞く
+        if not ans.open:
+            return False, ans.reason
+        if not (isinstance(job, int) and not isinstance(job, bool)):
+            return False, REASON_BAD_REQUEST
+        with self._lock:
+            if self._closing or self._status != STATUS_DONE or self._result is None:
+                return False, REASON_NO_RESULT
+            if self._job != job:
+                return False, REASON_JOB_MISMATCH
+            path = self._result.get("path")
+        if not isinstance(path, str) or not path:
+            return False, REASON_NO_RESULT
+        if not os.path.isfile(path):  # ファイルの照会は、錠の外
+            return False, REASON_FILE_MISSING
+        try:
+            self._reveal(path)
+        except Exception as e:  # noqa: BLE001 - 起こせなかった理由は記録に残し、画面には決まった名前で返す
+            self._log("export_reveal_error", job=job, error=repr(e))
+            return False, REASON_OPEN_FAILED
+        self._log("export_reveal", job=job, name=Path(path).name)
+        return True, None
 
     # ------------------------------------------------------------------ 別の曲（JobManager が、結果のフォルダを消す直前に呼ぶ）
     def release(self, job: int) -> None:

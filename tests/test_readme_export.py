@@ -42,7 +42,7 @@ def test_usage_item_6_describes_export_with_the_words_the_screen_shows():
     quoted = set(re.findall(r"「([^」]+)」", item))
     cat = en()
     words = {cat["page.export_open"], cat["page.export_choose"], cat["page.export_start"], cat["page.cancel"],
-             cat["export.done"], cat["page.export_locked"]}
+             cat["export.done"], cat["page.export_locked"], cat["page.export_reveal"]}
     assert words <= quoted, sorted(words - quoted)
     assert quoted <= words, sorted(quoted - words)
     for must in ("MP3", "WAV", "ffmpeg", "libmp3lame", "切り落として", "鍵の印"):

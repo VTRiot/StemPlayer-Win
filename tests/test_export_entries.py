@@ -12,7 +12,8 @@ from pathlib import Path
 
 from app import exporter, server
 from app.exporter import ExportManager
-from app.server import EXPORT_POST_ROUTES, ROUTE_EXPORT_CANCEL, ROUTE_EXPORT_PICK, ROUTE_EXPORT_START, AppServer
+from app.server import (EXPORT_POST_ROUTES, ROUTE_EXPORT_CANCEL, ROUTE_EXPORT_PICK, ROUTE_EXPORT_REVEAL, ROUTE_EXPORT_START,
+                        AppServer)
 from jobs_support import kit  # noqa: F401  (kit は試験の道具)
 from stemcore import config
 
@@ -52,9 +53,10 @@ def _calls(names: set[str]) -> set[tuple[str, str, str]]:
 
 
 def test_export_entries_all_ask_the_gate():
-    """(1) 口に聞く呼び出し（`.ask(`）は、製品の中で `ExportManager.pick` と `ExportManager.start` の 2 か所だけ（配信口にも画面の側にも無い）。"""
+    """(1) 口に聞く呼び出し（`.ask(`）は、製品の中で `ExportManager.pick`・`start`・`reveal`（フォルダを開く）の 3 か所だけ（配信口にも画面の側にも無い）。"""
     outside_gate = {c for c in _calls({"ask"}) if c[0] != "app/features.py"}   # 口の自分の中（`snapshot` が自分の `ask` を引く）は、聞く側ではない
-    assert outside_gate == {("app/exporter.py", "ExportManager.pick", "ask"), ("app/exporter.py", "ExportManager.start", "ask")}
+    assert outside_gate == {("app/exporter.py", "ExportManager.pick", "ask"), ("app/exporter.py", "ExportManager.start", "ask"),
+                            ("app/exporter.py", "ExportManager.reveal", "ask")}
     assert {c[1] for c in _calls({"ask"}) if c[0] == "app/features.py"} == {"FeatureGate.snapshot"}
 
 
@@ -67,10 +69,10 @@ def test_export_core_is_called_only_by_the_manager_worker():
 
 
 def test_export_manager_public_entries_are_the_known_ones():
-    """(3) `ExportManager` の公開の入口は、既知の 7 つだけ。新しい公開の入口が足されたら、この表と口の通し方を見直す（足した者が気付く）。
-    口を通る: pick・start。口を通らない（止める・捨てる・見せる・窓を渡す）: cancel・release・stop・snapshot・set_saver。"""
+    """(3) `ExportManager` の公開の入口は、既知の 8 つだけ。新しい公開の入口が足されたら、この表と口の通し方を見直す（足した者が気付く）。
+    口を通る: pick・start・reveal。口を通らない（止める・捨てる・見せる・窓を渡す）: cancel・release・stop・snapshot・set_saver。"""
     public = {n for n, v in vars(ExportManager).items() if callable(v) and not n.startswith("_")}
-    assert public == {"pick", "start", "cancel", "release", "stop", "snapshot", "set_saver"}
+    assert public == {"pick", "start", "reveal", "cancel", "release", "stop", "snapshot", "set_saver"}
 
 
 class _StubExport:
@@ -91,13 +93,18 @@ class _StubExport:
         self.calls.append(("cancel", ()))
         return True
 
+    def reveal(self, *a):  # noqa: ANN002, ANN201
+        self.calls.append(("reveal", a))
+        return True, None
+
 
 def test_each_export_route_goes_to_exactly_one_manager_entry(kit):  # noqa: F811
-    """(4) 書き出しの経路 3 本の行き先: export_pick → pick・export_start → start・export_cancel → cancel（1 回ずつ）。配信口は口に聞かない。"""
+    """(4) 書き出しの経路 4 本の行き先: export_pick → pick・export_start → start・export_cancel → cancel・export_reveal → reveal（1 回ずつ）。
+    配信口は口に聞かない。フォルダを開くには、画面の中身のうち番号（job）だけを渡す（パスは渡さない）。"""
     stub = _StubExport()
     srv = AppServer(kit.manager(), export=stub)  # 口は既定。配信口が口に聞かない事は (1) の検索が見る
-    body = {"job": 7, "format": "wav", "mix": {"x": 1}}
-    want = {ROUTE_EXPORT_PICK: "pick", ROUTE_EXPORT_START: "start", ROUTE_EXPORT_CANCEL: "cancel"}
+    body = {"job": 7, "format": "wav", "mix": {"x": 1}, "path": "C:/somewhere/else.txt"}
+    want = {ROUTE_EXPORT_PICK: "pick", ROUTE_EXPORT_START: "start", ROUTE_EXPORT_CANCEL: "cancel", ROUTE_EXPORT_REVEAL: "reveal"}
     assert set(want) == set(EXPORT_POST_ROUTES)
     for route, entry in want.items():
         stub.calls.clear()
@@ -106,6 +113,9 @@ def test_each_export_route_goes_to_exactly_one_manager_entry(kit):  # noqa: F811
     stub.calls.clear()
     srv._export_post(ROUTE_EXPORT_START, body)
     assert stub.calls == [("start", (7, "wav", {"x": 1}))]
+    stub.calls.clear()
+    srv._export_post(ROUTE_EXPORT_REVEAL, body)
+    assert stub.calls == [("reveal", (7,))]   # 渡すのは番号だけ。中身の "path" は読まない
 
 
 def test_screen_core_posts_only_to_the_known_export_routes():

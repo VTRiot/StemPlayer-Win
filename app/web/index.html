@@ -41,6 +41,11 @@
       <button id="btn-pick" type="button" class="btn" disabled data-icon="folder-open" data-i18n="page.pick"></button>
       <button id="btn-start" type="button" class="btn primary" disabled hidden data-icon="split" data-i18n="page.start"></button>
     </div>
+    <!-- 押した返事を待つ間（曲を選ぶ・分離を始める）だけ見える。ui.js が hidden を決める。帯は左右に流れる（割合は無い） -->
+    <div id="select-busy" class="select-busy" role="status" hidden>
+      <p class="sub" data-i18n="page.select_busy"></p>
+      <div class="bar" data-indeterminate="true"><div class="bar-fill"></div></div>
+    </div>
   </div>
 </section>
 
@@ -146,6 +151,7 @@
     <div class="row modal-actions">
       <button id="export-start" type="button" class="btn primary" disabled data-icon="save" data-i18n="page.export_start"></button>
       <button id="export-cancel" type="button" class="btn" disabled hidden data-icon="close" data-i18n="page.cancel"></button>
+      <button id="export-reveal" type="button" class="btn" hidden disabled data-icon="folder-open" data-i18n="page.export_reveal"></button>
       <button id="export-close" type="button" class="btn" disabled data-icon="close" data-i18n="page.export_close"></button>
     </div>
   </div>

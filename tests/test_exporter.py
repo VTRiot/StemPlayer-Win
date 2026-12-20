@@ -62,8 +62,10 @@ class Ready:
         return sorted(p.name for p in self.dest_dir.iterdir())
 
 
-def make(ready: Ready, *, gate=None, run=None, saver="auto", popen=None, job_factory=None) -> ExportManager:
+def make(ready: Ready, *, gate=None, run=None, saver="auto", popen=None, job_factory=None, reveal=None) -> ExportManager:
     kw = {}
+    if reveal is not None:
+        kw["reveal"] = reveal
     if run is not None:
         kw["run"] = run
     if popen is not None:

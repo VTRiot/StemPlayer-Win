@@ -16,6 +16,8 @@ min_duration_sec = 1.0       # 【仮置き】短すぎる入力の下限（計�
 [decode]
 timeout_sec = 120            # 【仮置き】1 曲を ffmpeg で読む上限。実機の曲（3 分 39 秒）は約 2 秒（P1）
 ffmpeg = "ffmpeg"            # PATH から探す名前
+launch_retry_count = 1       # 【仮置き】ffmpeg を起こせなかった時（出力に「Could not create process」）の、やり直しの回数。曲が読めなかった失敗はやり直さない。見直しの合図: やり直しても起こせない報告が続いたら
+launch_retry_wait_sec = 1.0  # 【仮置き】やり直す前に待つ秒。起動した直後の環境の揺れが収まるのを待つ短い間。見直しの合図: 同上
 
 [decode.formats]
 # 読める曲の形式。拡張子（小文字）→ ffmpeg に決め打ちで渡す入れ物の名前（中身からの自動判定に任せない。

@@ -36,7 +36,9 @@
     exportDest: 'export-dest', exportPick: 'export-pick', exportMessage: 'export-message', exportProgress: 'export-progress',
     exportBar: 'export-bar', exportBarFill: 'export-bar-fill', exportPercent: 'export-percent', exportResult: 'export-result',
     exportResultText: 'export-result-text', exportResultPath: 'export-result-path', exportResultClipped: 'export-result-clipped',
-    exportStart: 'export-start', exportCancel: 'export-cancel', exportClose: 'export-close',
+    exportStart: 'export-start', exportCancel: 'export-cancel', exportClose: 'export-close', exportReveal: 'export-reveal',
+    // 選ぶ画面の「動いています」の印（曲を選ぶ・分離を始める頼みの返事を待つ間だけ出る）
+    selectBusy: 'select-busy',
   });
   const exportMixId = function (part) { return 'export-mix-' + part; };
   const exportFormatId = function (fmt) { return 'export-fmt-' + fmt; };
@@ -54,6 +56,8 @@
     dest_in_managed_dir: 'export.reason_dest_in_managed_dir',
     request_failed: 'export.reason_request_failed',
     pick_failed: 'export.reason_pick_failed',
+    file_missing: 'export.reason_file_missing',
+    open_failed: 'export.reason_open_failed',
     dialog_cancelled: 'export.reason_dialog_cancelled',
     job_mismatch: 'export.reason_job_mismatch',
     no_result: 'export.reason_no_result',
@@ -155,7 +159,9 @@
       else if (p && typeof p.text === 'string') text = p.text;
       else text = tr('progress.load');
       setText(el.waitText, text);
-      const bar = p && typeof p.bar === 'number' ? p.bar : null;
+      // 割合が無い（null）・まだ 0（用意している間・最初の区切りが済む前）の間は、割合を出さない。0% の止まった帯は、動いていないように見える
+      const rawBar = p && typeof p.bar === 'number' ? p.bar : null;
+      const bar = rawBar !== null && rawBar > 0 ? rawBar : null;
       setHidden(el.waitPercent, bar === null);
       if (bar !== null) setText(el.waitPercent, percentText(bar));
       // 棒: 割合が無いときは「動いている」見た目（indeterminate）にして、止まって見えないようにする
@@ -180,6 +186,8 @@
       el.btnPick.disabled = !v.canPick;
       el.btnStart.disabled = !v.canStart;
       setHidden(el.btnStart, !hasName);
+      // 押した返事を待つ間（状態が変わるまで）は、固まっていない印を出す。ボタンは芯の can* で押せなくなっている
+      setHidden(el.selectBusy, v.selectBusy !== true);
     }
 
     function renderMain(v) {
@@ -292,6 +300,9 @@
       el.exportMessage.setAttribute('data-kind', noteKind);
       setText(el.exportMessage, noteName === null ? '' : tr(exportReasonKey(noteName)));
 
+      // 出来た時だけ出る「フォルダを開く」（開く相手は親が覚えている出来たファイル。画面はパスを送らない）
+      setHidden(el.exportReveal, kind !== 'done');
+      el.exportReveal.disabled = !v.canExportReveal;
       el.exportStart.disabled = !v.canExportStart;
       // 出来た後は、始めるを隠し、閉じるを「OK」1 つにする（もう一度書き出すなら、開き直す。開き直した窓は前の回を見せない）
       setHidden(el.exportStart, running || kind === 'done');
@@ -353,6 +364,7 @@
     on(el.exportPick, 'click', function () { swallow(core.exportPick()); });
     on(el.exportStart, 'click', function () { swallow(core.exportStart()); });
     on(el.exportCancel, 'click', function () { swallow(core.exportCancel()); });
+    on(el.exportReveal, 'click', function () { swallow(core.exportReveal()); });
     SC.EXPORT_FORMATS.forEach(function (f) {
       on(exportFormatButtons[f], 'click', function () { core.setExportFormat(f); });
     });

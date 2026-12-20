@@ -18,6 +18,8 @@
 [error]
 ffmpeg_missing = "ffmpeg が見つかりません。README の手順 2 を見てください"
 decode_failed = "この曲を読めませんでした（MP3・m4a・WAV のファイルを選んでください）"
+# ffmpeg 自体を起こせなかった（曲の問題ではない）
+ffmpeg_launch_failed = "ffmpeg を起こせませんでした。アプリを開き直して、もう一度試してください"
 too_short = "曲が短すぎるか、音が入っていません"
 net_blocked = "分離の途中で外へ接続しようとしたので、止めました"
 no_weights = "モデルのデータがありません。README の手順 4（`fetch-model`）を実行してください"
@@ -102,6 +104,8 @@ reason_dialog_cancelled = "保存する場所は選ばれませんでした"
 reason_job_mismatch = "曲が替わったので、書き出せませんでした。窓を閉じて、もう一度開いてください"
 reason_no_result = "分けた結果が見つかりません。曲をもう一度開いてください"
 reason_bad_request = "書き出しの頼みが正しくありませんでした"
+reason_file_missing = "書き出したファイルが見つかりません。移したか、消した可能性があります"
+reason_open_failed = "フォルダを開けませんでした。エクスプローラーから開いてください"
 reason_song_changed = "別の曲を開いたので、書き出しをやめました"
 reason_closing = "窓を閉じるので、書き出しをやめました"
 reason_user = "書き出しをやめました"
@@ -125,6 +129,8 @@ select_prompt = "MP3・m4a・WAV を選んでください"
 select_hint = "この枠へ曲のファイルをドロップしても選べます"
 pick = "曲を選ぶ"
 start = "4 パートに分離する"
+# 「曲を選ぶ」「分離する」の返事を待つ間に出す 1 行（画面は動いています。固まっていません）
+select_busy = "準備しています…"
 # 待つ画面・曲の画面
 cancel = "中止"
 open_other = "別の曲を開く"
@@ -161,6 +167,7 @@ export_choose = "選ぶ…"
 export_start = "書き出す"
 export_close = "閉じる"
 export_ok = "OK"
+export_reveal = "フォルダを開く"
 
 # ---- 画面（JavaScript）が、親との通信や音の読み込みの失敗で出す文。app/web/ui_core.js が鍵で引く
 # （通信できない・読み込みの失敗の kind ごとの文。「分離の処理を止められませんでした…」は job.stuck、

@@ -571,3 +571,35 @@ def test_app_hands_its_save_dialog_to_the_export_manager(kit, tmp_path):  # noqa
     assert app.server.export.pick(JOB, "wav") == (True, None)
     assert app.server.export.snapshot()["destination"] == {"name": "picked.wav", "format": "wav"}
     assert app.window.calls[0][1]["save_filename"] == "song.wav"   # 初めの案は曲の名前（Ready の曲は song.mp3）
+
+
+# ---------------------------------------------------------------- フォルダを開く（export_reveal）
+def test_reveal_over_http_opens_only_the_remembered_file(kit, tmp_path, serve):  # noqa: F811
+    """出来た後だけ受ける。開く相手は管理が覚えているファイルで、中身に付けたパスは読まない。開く道具は偽物（エクスプローラーは起こさない）。"""
+    r = Ready(kit, tmp_path)
+    gate = FeatureGate()
+    calls: list[str] = []
+    srv, c = serve(r, make(r, gate=gate, reveal=calls.append), gate)
+    assert post(c, "export_reveal", {"job": JOB}) == (200, {"accepted": False, "reason": exporter.REASON_NO_RESULT})   # まだ出来ていない
+    assert post(c, "export_pick", {"job": JOB, "format": "wav"}) == (200, {"accepted": True})
+    assert post(c, "export_start", start_body()) == (200, {"accepted": True})
+    assert wait_done(c, "done", "failed", "cancelled")["status"] == exporter.STATUS_DONE
+    assert post(c, "export_reveal", {"job": JOB, "path": "C:/somewhere/else.exe"}) == (200, {"accepted": True})
+    assert calls == [str(r.dest_dir / "out.wav")]
+    assert post(c, "export_reveal", {"job": JOB + 1}) == (200, {"accepted": False, "reason": exporter.REASON_JOB_MISMATCH})
+    assert post(c, "export_reveal", {"job": "1"}) == (200, {"accepted": False, "reason": exporter.REASON_BAD_REQUEST})
+    assert post(c, "export_reveal", raw=b"[1,2]") == (200, {"accepted": False, "reason": exporter.REASON_BAD_REQUEST})
+    assert len(calls) == 1
+    (r.dest_dir / "out.wav").unlink()
+    assert post(c, "export_reveal", {"job": JOB}) == (200, {"accepted": False, "reason": exporter.REASON_FILE_MISSING})
+    assert len(calls) == 1
+
+
+def test_reveal_over_http_is_refused_when_the_gate_is_closed(kit, tmp_path, serve):  # noqa: F811
+    r = Ready(kit, tmp_path)
+    calls: list[str] = []
+    srv, c = serve(r, make(r, gate=CLOSED, reveal=calls.append), CLOSED)
+    locked = {"accepted": False, "reason": features.REASON_LOCKED}
+    assert post(c, "export_reveal", {"job": JOB}) == (200, locked)
+    assert post(c, "export_reveal", raw=b"not json") == (200, locked)   # 中身が JSON でなくても、口が先
+    assert calls == []

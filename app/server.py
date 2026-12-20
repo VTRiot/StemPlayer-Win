@@ -24,9 +24,11 @@
 - POST `api/export_pick`                保存の窓を出して、保存先を選ばせる。中身 {"job": 番号, "format": "mp3"|"wav"}
 - POST `api/export_start`               書き出しを始める。中身 {"job": 番号, "format": …, "mix": {"gains", "muted", "master"}}
 - POST `api/export_cancel`              書き出しをやめる。中身は JSON の辞書（{}。中の項目は見ない）。辞書でなければ、やめずに bad_request
+- POST `api/export_reveal`              出来たファイルを選んだ状態で、そのフォルダをエクスプローラーで開く。中身 {"job": 番号}。
+                                        開くのは、書き出しの管理が覚えている出来たファイルのパスだけ（中身にパスは受けない）
 - GET  `api/state` の返事に、`features`（機能の口の答え）と `export`（書き出しの状態）が付く
 
-POST の返事は {"accepted": 真偽} だけ（状態は入れない。状態は問い合わせで取る）。書き出しの 3 経路だけ、断る理由があるときに
+POST の返事は {"accepted": 真偽} だけ（状態は入れない。状態は問い合わせで取る）。書き出しの 4 経路だけ、断る理由があるときに
 "reason": 決まった名前 を足す（古い経路の返事は変えない）。
 断るときも 200 で accepted が偽。404 にするのは、合言葉が違う・経路が無いときだけ。
 
@@ -75,7 +77,8 @@ WEB_TYPES = {  # 画面の部品として出す拡張子（これ以外の物は
 }
 POST_ROUTES = ("pick", "start", "cancel", "load_report")
 ROUTE_EXPORT_PICK, ROUTE_EXPORT_START, ROUTE_EXPORT_CANCEL = "export_pick", "export_start", "export_cancel"
-EXPORT_POST_ROUTES = (ROUTE_EXPORT_PICK, ROUTE_EXPORT_START, ROUTE_EXPORT_CANCEL)  # 書き出しの経路（返事に reason が付く。POST_ROUTES とは別の組）
+ROUTE_EXPORT_REVEAL = "export_reveal"
+EXPORT_POST_ROUTES = (ROUTE_EXPORT_PICK, ROUTE_EXPORT_START, ROUTE_EXPORT_CANCEL, ROUTE_EXPORT_REVEAL)  # 書き出しの経路（返事に reason が付く。POST_ROUTES とは別の組）
 INDEX_NAME = "index.html"
 JSON_TYPE = "application/json; charset=utf-8"
 
@@ -539,12 +542,14 @@ class AppServer:
         return bool(mgr.report_load(body.get("job"), body.get("ok"), msg))
 
     def _export_post(self, route: str, body: dict) -> tuple[bool, str | None]:
-        """書き出しの 3 経路。呼ぶのは `ExportManager` の入口だけ（口に聞くのも、値の検査も、そちらが行う）。戻り値 (受けたか, 断る理由)。"""
+        """書き出しの 4 経路。呼ぶのは `ExportManager` の入口だけ（口に聞くのも、値の検査も、そちらが行う）。戻り値 (受けたか, 断る理由)。"""
         ex = self.export
         if route == ROUTE_EXPORT_PICK:
             return ex.pick(body.get("job"), body.get("format"))
         if route == ROUTE_EXPORT_START:
             return ex.start(body.get("job"), body.get("format"), body.get("mix"))
+        if route == ROUTE_EXPORT_REVEAL:
+            return ex.reveal(body.get("job"))  # 開く相手は、書き出しの管理が覚えているパスだけ（中身のパスの文字は読まない）
         return ex.cancel(), None  # ROUTE_EXPORT_CANCEL
 
     # ------------------------------------------------------------------ HTTP

@@ -662,8 +662,8 @@ test('B3b-1 窓の部品の id と鍵の表: 部品は index.html に在り、�
   ['mp3', 'wav'].forEach((f) => assert.ok(ids.has(Ui.exportFormatId(f)), f));
   ['export-dialog', 'btn-export', 'export-lock'].forEach((i) => { assert.ok(ids.has(i), i); assert.ok(!i.startsWith('screen-'), i); });
   assert.deepEqual(Object.keys(Ui.EXPORT_REASON_KEYS).sort(), ['bad_request', 'busy', 'closing', 'dest_exists', 'dest_in_managed_dir', 'dest_is_source',
-    'dialog_cancelled', 'format_mismatch', 'job_mismatch', 'locked', 'no_destination', 'no_result', 'pick_failed', 'request_failed',
-    'song_changed', 'unknown_feature', 'user']);
+    'dialog_cancelled', 'file_missing', 'format_mismatch', 'job_mismatch', 'locked', 'no_destination', 'no_result', 'open_failed', 'pick_failed',
+    'request_failed', 'song_changed', 'unknown_feature', 'user']);
   assert.equal(Ui.EXPORT_REASON_KEYS.request_failed, 'export.reason_request_failed');
   assert.equal(Ui.EXPORT_REASON_KEYS.pick_failed, 'export.reason_pick_failed');
   Object.values(Ui.EXPORT_REASON_KEYS).concat([Ui.EXPORT_REASON_UNKNOWN, 'export.done', 'export.done_clipped', 'export.unexpected',
@@ -967,4 +967,107 @@ test('B3b-9 見え方の値は style.css の :root の変数 1 か所。窓の�
   assert.ok(/var\(--modal-width\)/.test(card) && /var\(--modal-pad\)/.test(card) && /var\(--modal-max-height\)/.test(card));
   assert.ok(/\.modal\s*\{[^}]*var\(--modal-dim\)/.test(css));
   assert.ok(/\[data-icon="lock"\]\s*\{\s*--icon:\s*url\("icon-lock\.svg"\);\s*\}/.test(css));
+});
+
+// ---------- 「フォルダを開く」と、選ぶ・待つ画面の「動いています」の印 ----------
+const doneState = () => RS(5, { export: cs.exs({ destination: DEST, seq: 1, status: 'done', progress: 1, job: 5,
+                                                  result: { path: 'C:\\out\\song.mp3', clipped: false } }) });
+
+test('D-1 フォルダを開く: 出来た時だけ出る。押すと曲の番号だけを送り（パスは送らない）、断られた理由の文が出る', async () => {
+  const h = await exportMain();
+  try {
+    const e = h.els;
+    assert.ok(/<button id="export-reveal"[^>]*\sdata-icon="folder-open"/.test(HTML), '絵は folder-open');
+    e['btn-export'].click();
+    assert.equal(e['export-reveal'].hidden, true, '出来る前は出ない');
+    assert.equal(e['export-reveal'].click(), false);
+    await h.poll(RS(5, { export: cs.exs({ destination: DEST, seq: 1, status: 'running', progress: 0.4, job: 5 }) }));
+    assert.equal(e['export-reveal'].hidden, true, '書き出している間も出ない');
+    await h.poll(doneState());
+    assert.equal(e['export-reveal'].hidden, false);
+    assert.equal(e['export-reveal'].disabled, false);
+    assert.ok(/<button id="export-reveal"[^>]*\sdata-i18n="page\.export_reveal"/.test(HTML), '文は辞書の鍵で出す');
+    assert.notEqual(T('page.export_reveal'), 'page.export_reveal', '鍵に対応する文が辞書にある');
+    const before = exportPosts(h).length;
+    assert.equal(e['export-reveal'].click(), true); await h.settle();
+    assert.deepEqual(exportPosts(h).slice(before).map((r) => [r.path, r.body]), [['api/export_reveal', { job: 5 }]], '番号だけ。パスの文字は送らない');
+    assert.equal(e['export-reveal'].disabled, true, '返事を待つ間は二重に出さない');
+    await h.replyPost('api/export_reveal', { accepted: false, reason: 'file_missing' });
+    assert.equal(e['export-message'].hidden, false);
+    assert.equal(e['export-message'].textContent, T('export.reason_file_missing'));
+    assert.equal(e['export-message'].getAttribute('data-kind'), 'error');
+    assert.equal(e['export-reveal'].disabled, false, '返事の後は、もう一度押せる');
+    assert.equal(e['export-result'].getAttribute('data-kind'), 'done', '出来た事の表示は残る');
+    e['export-reveal'].click(); await h.settle();
+    assert.equal(e['export-message'].hidden, true, '次の操作で前の理由は消える');
+    await h.replyPost('api/export_reveal', { accepted: false, reason: 'open_failed' });
+    assert.equal(e['export-message'].textContent, T('export.reason_open_failed'));
+    e['export-reveal'].click(); await h.settle();
+    await h.replyPost('api/export_reveal', { accepted: true });
+    assert.equal(e['export-message'].hidden, true, '開けた時は文を出さない');
+    assert.equal(e['export-close'].textContent, T('page.export_ok'), 'OK のボタンは残る');
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('D-2 口が閉じている・窓が閉じている間は、フォルダを開くを送らない', async () => {
+  const h = await exportMain();
+  try {
+    const e = h.els;
+    e['btn-export'].click();
+    await h.poll(doneState());
+    assert.equal(e['export-reveal'].disabled, false);
+    await h.poll(RS(5, { features: cs.feat(false), export: doneState().export }));
+    assert.equal(e['export-reveal'].disabled, true, '口が閉じていれば押せない');
+    const n = exportPosts(h).length;
+    assert.equal(e['export-reveal'].click(), false);
+    assert.equal(exportPosts(h).length, n);
+    assert.deepEqual(await h.core.exportReveal(), { accepted: false, reason: 'locked', sent: false });
+    assert.equal(exportPosts(h).length, n, '芯の入口を直に呼んでも送らない');
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('D-3 選ぶ画面: 曲を選ぶ・分離を始めるの返事を待つ間だけ「準備しています」と流れる帯が出る', async () => {
+  const h = await bootUi();
+  try {
+    const e = h.els;
+    const sel = HTML.slice(HTML.indexOf('id="screen-select"'), HTML.indexOf('</section>', HTML.indexOf('id="screen-select"')));
+    const m = /<div id="select-busy"([^>]*)>\s*<p class="sub"([^>]*)>[^<]*<\/p>\s*<div class="bar" data-indeterminate="true">/.exec(sel);
+    assert.ok(m && /\shidden(\s|$)/.test(m[1]) && /role="status"/.test(m[1]), '印は最初は隠れていて、帯は流れる形');
+    assert.ok(/data-i18n="page\.select_busy"/.test(m[2]), '文は辞書の鍵で出す');
+    assert.notEqual(T('page.select_busy'), 'page.select_busy', '鍵に対応する文が辞書にある');
+    await h.poll(cs.st('A', { select_id: 0, name: null }));
+    assert.equal(e['select-busy'].hidden, true, '待っていない間は出ない');
+    e['btn-pick'].click(); await h.settle();
+    assert.equal(e['select-busy'].hidden, false, '曲を選んだ後、状態が変わるまでの間');
+    assert.equal(e['btn-pick'].disabled, true);
+    await h.replyPost('api/pick');
+    await h.poll(cs.st('S', { select_id: 7, name: 'song' }));
+    assert.equal(e['select-busy'].hidden, true, '状態が変わったら消える');
+    e['btn-start'].click(); await h.settle();
+    assert.equal(e['select-busy'].hidden, false, '分離を始める返事を待つ間');
+    assert.equal(e['btn-start'].disabled, true);
+    await h.replyPost('api/start');
+    await h.poll(cs.st('B', { job: 3, progress: prog({ bar: 0 }) }));
+    assert.deepEqual(h.visible(), ['screen-wait']);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('D-4 待ち画面: 割合がまだ 0 の間（用意している間・最初の区切りの前）は、止まった 0% でなく流れる帯。割合が出たら帯は割合に合う', async () => {
+  const h = await bootUi();
+  try {
+    const e = h.els;
+    await h.poll(cs.st('B', { job: 1, name: 'song', progress: prog({ bar: 0, text: '準備しています', remaining_text: null }) }));
+    assert.equal(e['wait-bar'].getAttribute('data-indeterminate'), 'true');
+    assert.equal(e['wait-bar-fill'].style.width, '');
+    assert.equal(e['wait-percent'].hidden, true);
+    assert.equal(e['wait-text'].textContent, '準備しています');
+    assert.equal(e['wait-elapsed'].hidden, false, '経過の時間は出し続ける');
+    await h.poll(cs.st('B', { job: 1, progress: prog({ bar: 0.02 }) }));
+    assert.equal(e['wait-bar'].getAttribute('data-indeterminate'), 'false');
+    assert.equal(e['wait-bar-fill'].style.width, '2%');
+    assert.equal(e['wait-percent'].textContent, '2%');
+    await h.poll(cs.st('B', { job: 1, progress: prog({ bar: 1 }) }));
+    assert.equal(e['wait-bar-fill'].style.width, '100%');
+    assert.equal(e['wait-bar'].getAttribute('data-indeterminate'), 'false');
+  } finally { h.ui.destroy(); h.core.dispose(); }
 });

@@ -8,6 +8,8 @@
 [error]
 ffmpeg_missing = "ffmpeg was not found. See step 2 in the README"
 decode_failed = "Could not read this song (choose an MP3, m4a or WAV file)"
+# ffmpeg itself could not be started (the song was not the problem)
+ffmpeg_launch_failed = "Could not start ffmpeg. Close the app, open it again, and try once more"
 too_short = "The song is too short or has no sound"
 net_blocked = "Separation tried to connect to the network, so it was stopped"
 no_weights = "The model data is missing. Run step 4 in the README (`fetch-model`)"
@@ -91,6 +93,8 @@ reason_dialog_cancelled = "No place was chosen"
 reason_job_mismatch = "The song changed, so nothing was exported. Close this window and open it again"
 reason_no_result = "The separated parts were not found. Open the song again"
 reason_bad_request = "The export request was not valid"
+reason_file_missing = "The exported file was not found. It may have been moved or deleted"
+reason_open_failed = "Could not open the folder. Open it from File Explorer"
 reason_song_changed = "Another song was opened, so the export was stopped"
 reason_closing = "The window is closing, so the export was stopped"
 reason_user = "The export was cancelled"
@@ -114,6 +118,8 @@ select_prompt = "Choose an MP3, m4a or WAV file"
 select_hint = "You can also drop a song file onto this box"
 pick = "Select Song"
 start = "Separate into 4 Stems"
+# One line shown while the app waits for the reply to Select Song or Separate (the screen is working, not frozen)
+select_busy = "Preparing…"
 # Waiting screen and song screen
 cancel = "Cancel"
 open_other = "Open Another Song"
@@ -150,6 +156,7 @@ export_choose = "Choose…"
 export_start = "Export"
 export_close = "Close"
 export_ok = "OK"
+export_reveal = "Open folder"
 
 # ---- sentences the screen (JavaScript) shows for communication and audio-loading failures (app/web/ui_core.js looks them up by key)
 [screen]

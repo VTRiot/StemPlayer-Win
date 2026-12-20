@@ -6,6 +6,7 @@ from . import i18n
 # 符号（通知の code に載る）
 FFMPEG_MISSING = "ffmpeg_missing"
 DECODE_FAILED = "decode_failed"
+FFMPEG_LAUNCH_FAILED = "ffmpeg_launch_failed"  # ffmpeg 自体を起こせなかった（曲が読めなかったのとは別）
 TOO_SHORT = "too_short"
 NET_BLOCKED = "net_blocked"
 NO_WEIGHTS = "no_weights"

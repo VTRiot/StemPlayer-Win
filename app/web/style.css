@@ -92,6 +92,10 @@ body {
 .bar-fill { height: 100%; width: 0; background: var(--accent); border-radius: 14px; }
 .bar[data-indeterminate="true"] .bar-fill { width: 30%; position: absolute; animation: slide 1.4s ease-in-out infinite alternate; }
 @keyframes slide { from { left: 0; } to { left: 70%; } }
+/* 選ぶ画面の「動いています」の印（曲を選ぶ・分離を始める頼みの返事を待つ間だけ）。帯は上の indeterminate と同じ動き */
+.select-busy { margin-top: 20px; }
+.select-busy .bar { height: 10px; border-radius: 5px; }
+.select-busy .bar-fill { border-radius: 5px; }
 
 /* 待ち画面の丸いアイコン: ゆっくり回り、外側の光がゆっくり明滅する（どちらも CSS のアニメーション。JavaScript は使わない）。
    待ち画面（#screen-wait）が隠れると display:none になり、描かれないので、アニメーションも止まる */

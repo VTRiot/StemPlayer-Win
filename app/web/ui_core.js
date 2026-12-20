@@ -7,7 +7,7 @@
 //   - 再生・一時停止・シーク・ミュートは、音の入れ物がある間（メイン画面）だけ受け付ける。
 //     パートの音量と全体の音量は、どの画面でも値を覚え、音の部品があれば、すぐ渡す（無ければ、次に作る部品へ渡す）
 //   - 書き出し（P2-2）: 状態の返事の features（機能の口）と export（書き出しの状態）を読んで getView() に出し、
-//     窓の開閉・保存の窓・始める・やめるの 3 つの POST（api/export_pick・export_start・export_cancel）を送る。
+//     窓の開閉・保存の窓・始める・やめる・フォルダを開くの 4 つの POST（api/export_pick・export_start・export_cancel・export_reveal）を送る。
 //     混ぜ方（曲線を通した倍率）は Python の側が作る。ここは、聞いているのと同じ位置・ミュート・全体の位置を送るだけ
 //
 // 外から渡せる物（試験は模型を渡す）: fetchFn・loader（StemLoader）・createMixer・timers・AbortController。
@@ -43,6 +43,7 @@
   // 書き出しの状態: app/exporter.py の snapshot() の status
   const EXPORT_STATUSES = Object.freeze(['idle', 'running', 'done', 'failed', 'cancelled']);
   const EXPORT_RUNNING = 'running';
+  const EXPORT_DONE = 'done';
   const EXPORT_IDLE = 'idle';
   // 機能の名前: app/features.py の EXPORT。閉じている時の理由の名前: REASON_LOCKED
   const FEATURE_EXPORT = 'export';
@@ -622,6 +623,8 @@
         muted: Object.assign({}, muted),
         master: master,
         busy: postInFlight > 0,
+        // 曲を選ぶ・分離を始める頼みの返事を待つ間（選ぶ画面のまま、状態が変わるまでの間）。画面が「動いています」の印を出す
+        selectBusy: active && (pendingKinds.has('pick') || pendingKinds.has('start')),
         features: ex.features,
         exportLocked: ex.locked,
         exportLockReason: ex.lockReason,
@@ -638,6 +641,7 @@
         canExportStart: ex.canStart,
         canExportCancel: ex.canCancel,
         canExportClose: ex.canClose,
+        canExportReveal: ex.canReveal,
       };
     }
 
@@ -693,6 +697,8 @@
         // やめるのは機能の口を通さない（閉じた後でも、同じ曲の走っている回は止められる）
         canCancel: !offline && !!latest && running && !pend('export_cancel'),
         canClose: dialog && !running && !picking && !starting,
+        // 出来た回の結果が見えている間だけ。開く相手は親が覚えている出来たファイルで、画面はパスを送らない（番号だけ）
+        canReveal: dialog && !locked && shown.status === EXPORT_DONE && !!shown.result && !pend('export_reveal'),
       };
     }
 
@@ -812,6 +818,12 @@
       if (refused) return refused;
       return exportRequest('export_cancel', 'api/export_cancel', {});
     }
+    // 出来たファイルのフォルダを開く（親が、覚えているパスでエクスプローラーを開く）。送るのは曲の番号だけ
+    function exportReveal() {
+      const refused = exportGate('canExportReveal');
+      if (refused) return refused;
+      return exportRequest('export_reveal', 'api/export_reveal', { job: latest.job });
+    }
 
     function playbackGuard(fn) {
       if (!getView().canPlay) return false;
@@ -881,7 +893,7 @@
              pickSong: pickSong, startSeparation: startSeparation, cancelSeparation: cancelSeparation,
              play: play, pause: pause, togglePlay: togglePlay, seekSeconds: seekSeconds, setGain: setGain, toggleMute: toggleMute, setMasterGain: setMasterGain,
              openExport: openExport, closeExport: closeExport, setExportFormat: setExportFormat, exportPick: exportPick,
-             exportStart: exportStart, exportCancel: exportCancel,
+             exportStart: exportStart, exportCancel: exportCancel, exportReveal: exportReveal,
              refresh: function () { return enqueueQuery(); } };
   }
 
