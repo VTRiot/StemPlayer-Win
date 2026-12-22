@@ -102,11 +102,11 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 
 | 番号 | 名前 | 説明 |
 |---|---|---|
-| 1 | 曲を置く枠 | 曲のファイル（MP3・m4a・WAV）を、エクスプローラーからここへドロップしても選べます。選んだ曲の名前も、ここに出ます。 |
-| 2 | **Select Song** | 曲のファイルを選ぶ窓を開きます。 |
-| 3 | **Separate into 4 Stems** | 曲を 4 つのパートに分け始めます（曲を選ぶと出ます）。前に分けた結果が残っている曲は、分け直さずに開きます。 |
-| 4 | **Play without separating** | 分けずに、元の曲をそのまま聞きます（曲を選ぶと出ます）。 |
-| 5 | **Separated songs** | 分け終えた曲の一覧を開きます（下の「分け終えた曲の窓」）。 |
+| <img src="docs/num_01.png" alt="1" width="56"> | 曲を置く枠 | 曲のファイル（MP3・m4a・WAV）を、エクスプローラーからここへドロップしても選べます。選んだ曲の名前も、ここに出ます。 |
+| <img src="docs/num_02.png" alt="2" width="56"> | **Select Song** | 曲のファイルを選ぶ窓を開きます。 |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Separate into 4 Stems** | 曲を 4 つのパートに分け始めます（曲を選ぶと出ます）。前に分けた結果が残っている曲は、分け直さずに開きます。 |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Play without separating** | 分けずに、元の曲をそのまま聞きます（曲を選ぶと出ます）。 |
+| <img src="docs/num_05.png" alt="5" width="56"> | **Separated songs** | 分け終えた曲の一覧を開きます（下の「分け終えた曲の窓」）。 |
 <!-- /shot -->
 
 #### 分けている間の画面
@@ -116,9 +116,9 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 
 | 番号 | 名前 | 説明 |
 |---|---|---|
-| 1 | いましている事と進み具合 | 「Reading the song」→「Separating」→「Writing」と進みます。 |
-| 2 | 残りの時間の目安 | お使いの PC の速さで変わります。 |
-| 3 | **Cancel** | 分けるのをやめて、曲を選ぶ画面へ戻ります。 |
+| <img src="docs/num_01.png" alt="1" width="56"> | いましている事と進み具合 | 「Reading the song」→「Separating」→「Writing」と進みます。 |
+| <img src="docs/num_02.png" alt="2" width="56"> | 残りの時間の目安 | お使いの PC の速さで変わります。 |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Cancel** | 分けるのをやめて、曲を選ぶ画面へ戻ります。 |
 <!-- /shot -->
 
 #### 曲の画面
@@ -128,21 +128,21 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 
 | 番号 | 名前 | 説明 |
 |---|---|---|
-| 1 | **Export** | いまの混ぜ方を、MP3 か WAV のファイルにします（下の「書き出しの窓」）。 |
-| 2 | **Separated songs** | 分け終えた曲の一覧を開きます。 |
-| 3 | **Open Another Song** | 別の曲のファイルを選ぶ窓を開きます。曲を選ぶと、曲を選ぶ画面に移ります。 |
-| 4 | **Vocals**・**Drums**・**Bass**・**Other** | 分けた 4 つのパートです（ボーカル・ドラム・ベース・その他）。 |
-| 5 | **Mute** | そのパートだけを消します（赤い間は消えています）。もう一度押すと、前の音量に戻ります。 |
-| 6 | パートの音量 | そのパートの音量を 0〜100% で変えます。 |
-| 7 | **Master Volume** | 全体の音量を 0〜200% で変えます。100% を超えると、音が割れることがあります。 |
-| 8 | **Speed** | 再生の速さを 50〜150% で変えます。音の高さは変わりません。 |
-| 9 | **100%** | 速さを、元の 100% に戻します（速さを変えている間だけ出ます）。 |
-| 10 | 再生位置のバー | つまみを動かすと、好きな所へ飛べます。A と B の札は、繰り返す区間です。 |
-| 11 | **Set A**・**Set B** | いまの位置を、繰り返す区間の始め（A）・終わり（B）にします。 |
-| 12 | **Clear** | 区間を消して、繰り返しをやめます。 |
-| 13 | **Previous**・**Next** | 曲の一覧の、前の曲・次の曲へ移ります（Shuffle の時は、前に鳴らした曲・順不同の次の曲）。動ける先が無い時は押せません。 |
-| 14 | **Play**・**Pause** | 鳴らします。鳴っている間は「Pause」に替わり、押すと一時停止します。 |
-| 15 | **Repeat: Off**・**Repeat All**・**Repeat One**・**Shuffle** | 押すたびに、切 → 全曲 → 単曲 → ランダムの順に替わります。 |
+| <img src="docs/num_01.png" alt="1" width="56"> | **Export** | いまの混ぜ方を、MP3 か WAV のファイルにします（下の「書き出しの窓」）。 |
+| <img src="docs/num_02.png" alt="2" width="56"> | **Separated songs** | 分け終えた曲の一覧を開きます。 |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Open Another Song** | 別の曲のファイルを選ぶ窓を開きます。曲を選ぶと、曲を選ぶ画面に移ります。 |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Vocals**・**Drums**・**Bass**・**Other** | 分けた 4 つのパートです（ボーカル・ドラム・ベース・その他）。 |
+| <img src="docs/num_05.png" alt="5" width="56"> | **Mute** | そのパートだけを消します（赤い間は消えています）。もう一度押すと、前の音量に戻ります。 |
+| <img src="docs/num_06.png" alt="6" width="56"> | パートの音量 | そのパートの音量を 0〜100% で変えます。 |
+| <img src="docs/num_07.png" alt="7" width="56"> | **Master Volume** | 全体の音量を 0〜200% で変えます。100% を超えると、音が割れることがあります。 |
+| <img src="docs/num_08.png" alt="8" width="56"> | **Speed** | 再生の速さを 50〜150% で変えます。音の高さは変わりません。 |
+| <img src="docs/num_09.png" alt="9" width="56"> | **100%** | 速さを、元の 100% に戻します（速さを変えている間だけ出ます）。 |
+| <img src="docs/num_10.png" alt="10" width="56"> | 再生位置のバー | つまみを動かすと、好きな所へ飛べます。A と B の札は、繰り返す区間です。 |
+| <img src="docs/num_11.png" alt="11" width="56"> | **Set A**・**Set B** | いまの位置を、繰り返す区間の始め（A）・終わり（B）にします。 |
+| <img src="docs/num_12.png" alt="12" width="56"> | **Clear** | 区間を消して、繰り返しをやめます。 |
+| <img src="docs/num_13.png" alt="13" width="56"> | **Previous**・**Next** | 曲の一覧の、前の曲・次の曲へ移ります（Shuffle の時は、前に鳴らした曲・順不同の次の曲）。動ける先が無い時は押せません。 |
+| <img src="docs/num_14.png" alt="14" width="56"> | **Play**・**Pause** | 鳴らします。鳴っている間は「Pause」に替わり、押すと一時停止します。 |
+| <img src="docs/num_15.png" alt="15" width="56"> | **Repeat: Off**・**Repeat All**・**Repeat One**・**Shuffle** | 押すたびに、切 → 全曲 → 単曲 → ランダムの順に替わります。 |
 <!-- /shot -->
 
 #### 曲の一覧（窓の左）
@@ -152,16 +152,16 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 
 | 番号 | 名前 | 説明 |
 |---|---|---|
-| 1 | 一覧の名前 | 一覧を保存するか開いた後に出ます。曲を足す・外す・並べ替えるなどして、保存した中身と違う時は、前に「(edited)」が付きます。 |
-| 2 | **Open** | 保存した一覧を開きます。 |
-| 3 | **Save** | 一覧を保存します。初めての時は、名前と場所を決めます。 |
-| 4 | **Save as** | 別の名前で保存します（一覧を保存するか開いた後に出ます）。 |
-| 5 | ▶ のボタン | その曲を開きます（開くだけで、鳴りません。鳴らすには「Play」を押します）。 |
-| 6 | 曲名 | 1 回押すと選びます。続けて 2 回押すと開きます。緑の点は、分け終えた曲です。 |
-| 7 | **(not separated)**・**File missing** | まだ分けていない曲・曲のファイルが見つからない曲です。 |
-| 8 | **Up**・**Down** | 選んだ曲を、上・下へ動かします。 |
-| 9 | **Remove** | 選んだ曲を一覧から外します。曲のファイルは消えません。 |
-| 10 | **Add songs** | 曲のファイルを選ぶ窓を開き、選んだ曲を足します（一度に 50 曲まで）。 |
+| <img src="docs/num_01.png" alt="1" width="56"> | 一覧の名前 | 一覧を保存するか開いた後に出ます。曲を足す・外す・並べ替えるなどして、保存した中身と違う時は、前に「(edited)」が付きます。 |
+| <img src="docs/num_02.png" alt="2" width="56"> | **Open** | 保存した一覧を開きます。 |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Save** | 一覧を保存します。初めての時は、名前と場所を決めます。 |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Save as** | 別の名前で保存します（一覧を保存するか開いた後に出ます）。 |
+| <img src="docs/num_05.png" alt="5" width="56"> | ▶ のボタン | その曲を開きます（開くだけで、鳴りません。鳴らすには「Play」を押します）。 |
+| <img src="docs/num_06.png" alt="6" width="56"> | 曲名 | 1 回押すと選びます。続けて 2 回押すと開きます。緑の点は、分け終えた曲です。 |
+| <img src="docs/num_07.png" alt="7" width="56"> | **(not separated)**・**File missing** | まだ分けていない曲・曲のファイルが見つからない曲です。 |
+| <img src="docs/num_08.png" alt="8" width="56"> | **Up**・**Down** | 選んだ曲を、上・下へ動かします。 |
+| <img src="docs/num_09.png" alt="9" width="56"> | **Remove** | 選んだ曲を一覧から外します。曲のファイルは消えません。 |
+| <img src="docs/num_10.png" alt="10" width="56"> | **Add songs** | 曲のファイルを選ぶ窓を開き、選んだ曲を足します（一度に 50 曲まで）。 |
 <!-- /shot -->
 
 #### 分け終えた曲の窓
@@ -171,13 +171,13 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 
 | 番号 | 名前 | 説明 |
 |---|---|---|
-| 1 | 検索の欄 | 曲名・アーティスト・アルバム・フォルダの名前で絞ります。 |
-| 2 | 曲の数と合計の大きさ | 分けた結果の大きさは、曲の長さで変わります（3 分半の曲で約 310 MB）。 |
-| 3 | **Open** | 分け直さずに、その曲を開きます。 |
-| 4 | **Add to list** | その曲を、左の曲の一覧に足します（もう一覧にある曲は押せません）。 |
-| 5 | **Delete** | 分けた結果を消します（押すと、確かめが出ます）。元の曲のファイルは消えません。いま開いている曲の結果は消せません。 |
-| 6 | **Open now**・**In the list** | いま開いている曲・曲の一覧に入っている曲の印です。 |
-| 7 | **Close** | この窓を閉じます。 |
+| <img src="docs/num_01.png" alt="1" width="56"> | 検索の欄 | 曲名・アーティスト・アルバム・フォルダの名前で絞ります。 |
+| <img src="docs/num_02.png" alt="2" width="56"> | 曲の数と合計の大きさ | 分けた結果の大きさは、曲の長さで変わります（3 分半の曲で約 310 MB）。 |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Open** | 分け直さずに、その曲を開きます。 |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Add to list** | その曲を、左の曲の一覧に足します（もう一覧にある曲は押せません）。 |
+| <img src="docs/num_05.png" alt="5" width="56"> | **Delete** | 分けた結果を消します（押すと、確かめが出ます）。元の曲のファイルは消えません。いま開いている曲の結果は消せません。 |
+| <img src="docs/num_06.png" alt="6" width="56"> | **Open now**・**In the list** | いま開いている曲・曲の一覧に入っている曲の印です。 |
+| <img src="docs/num_07.png" alt="7" width="56"> | **Close** | この窓を閉じます。 |
 <!-- /shot -->
 
 #### 書き出しの窓
@@ -187,12 +187,12 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 
 | 番号 | 名前 | 説明 |
 |---|---|---|
-| 1 | **Current mix** | ファイルにする時の音量とミュートです。速さは反映されず、いつも 100% です。 |
-| 2 | **MP3**・**WAV** | ファイルの形式を選びます。 |
-| 3 | **Export only the chosen section** | 押して入にすると、A から B までだけを書き出します（曲の画面で A と B を置いた時だけ押せます）。 |
-| 4 | **Choose…** | 保存する場所と名前を決めます。先にこれを選ばないと、「Export」は押せません。 |
-| 5 | **Export** | 書き出しを始めます。 |
-| 6 | **Close** | この窓を閉じます。 |
+| <img src="docs/num_01.png" alt="1" width="56"> | **Current mix** | ファイルにする時の音量とミュートです。速さは反映されず、いつも 100% です。 |
+| <img src="docs/num_02.png" alt="2" width="56"> | **MP3**・**WAV** | ファイルの形式を選びます。 |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Export only the chosen section** | 押して入にすると、A から B までだけを書き出します（曲の画面で A と B を置いた時だけ押せます）。 |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Choose…** | 保存する場所と名前を決めます。先にこれを選ばないと、「Export」は押せません。 |
+| <img src="docs/num_05.png" alt="5" width="56"> | **Export** | 書き出しを始めます。 |
+| <img src="docs/num_06.png" alt="6" width="56"> | **Close** | この窓を閉じます。 |
 <!-- /shot -->
 
 ### 使う順番と細かい動き
@@ -433,7 +433,7 @@ StemPlayer が動いていないときは、作るだけで、起こしません
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=<版> /DLicenseFile=..\LICENSE StemPlayer.iss
 ```
 
-できる物は `installer\Output\StemPlayer-Setup-<版>.exe` です（`installer/Output/` はリポジトリに入りません）。`/DLicenseFile` で渡した `LICENSE` は、入れる途中の画面に出て、入れ先にも置かれます。インストーラーには、`dist\StemPlayer\` の中身・`README.md`・`README.en.md`・`LICENSE`・`THIRD_PARTY_NOTICES.md`・`licenses\`（`setuptools` のフォルダを除く）・`docs\banner.png`・画面の絵（`docs\screen_*.png`）が入ります。
+できる物は `installer\Output\StemPlayer-Setup-<版>.exe` です（`installer/Output/` はリポジトリに入りません）。`/DLicenseFile` で渡した `LICENSE` は、入れる途中の画面に出て、入れ先にも置かれます。インストーラーには、`dist\StemPlayer\` の中身・`README.md`・`README.en.md`・`LICENSE`・`THIRD_PARTY_NOTICES.md`・`licenses\`（`setuptools` のフォルダを除く）・`docs\banner.png`・画面の絵（`docs\screen_*.png`）・番号の色の板（`docs\num_*.png`）が入ります。
 
 ## 言語を足すとき
 

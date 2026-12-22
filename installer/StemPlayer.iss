@@ -81,6 +81,7 @@ Source: "..\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
 ; The READMEs show these images by relative paths under docs/.
 Source: "..\docs\banner.png"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\docs\screen_*.png"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\docs\num_*.png"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

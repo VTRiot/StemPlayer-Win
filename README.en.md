@@ -94,11 +94,11 @@ The numbers in the pictures match the numbers in the tables.
 
 | No. | Name | What it does |
 |---|---|---|
-| 1 | Drop area | Drop a song file (MP3, m4a or WAV) here from File Explorer. The name of the chosen song is shown here too. |
-| 2 | **Select Song** | Opens a window to choose a song file. |
-| 3 | **Separate into 4 Stems** | Starts separating the song into 4 parts (shown once a song is chosen). A song you separated before opens from its kept result, without separating again. |
-| 4 | **Play without separating** | Opens the original song as it is, without separating (shown once a song is chosen). |
-| 5 | **Separated songs** | Opens the list of songs you have separated (see "The Separated songs window" below). |
+| <img src="docs/num_01.png" alt="1" width="56"> | Drop area | Drop a song file (MP3, m4a or WAV) here from File Explorer. The name of the chosen song is shown here too. |
+| <img src="docs/num_02.png" alt="2" width="56"> | **Select Song** | Opens a window to choose a song file. |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Separate into 4 Stems** | Starts separating the song into 4 parts (shown once a song is chosen). A song you separated before opens from its kept result, without separating again. |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Play without separating** | Opens the original song as it is, without separating (shown once a song is chosen). |
+| <img src="docs/num_05.png" alt="5" width="56"> | **Separated songs** | Opens the list of songs you have separated (see "The Separated songs window" below). |
 <!-- /shot -->
 
 #### The screen while separating
@@ -108,9 +108,9 @@ The numbers in the pictures match the numbers in the tables.
 
 | No. | Name | What it does |
 |---|---|---|
-| 1 | Current step and progress | Moves through "Reading the song", "Separating" and "Writing". |
-| 2 | Estimated time left | Depends on the speed of your PC. |
-| 3 | **Cancel** | Stops separating and goes back to the song selection screen. |
+| <img src="docs/num_01.png" alt="1" width="56"> | Current step and progress | Moves through "Reading the song", "Separating" and "Writing". |
+| <img src="docs/num_02.png" alt="2" width="56"> | Estimated time left | Depends on the speed of your PC. |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Cancel** | Stops separating and goes back to the song selection screen. |
 <!-- /shot -->
 
 #### The song screen
@@ -120,21 +120,21 @@ The numbers in the pictures match the numbers in the tables.
 
 | No. | Name | What it does |
 |---|---|---|
-| 1 | **Export** | Saves the current mix as an MP3 or WAV file (see "The Export window" below). |
-| 2 | **Separated songs** | Opens the list of songs you have separated. |
-| 3 | **Open Another Song** | Opens a window to choose another song file. Once you choose one, the song selection screen appears. |
-| 4 | **Vocals**, **Drums**, **Bass**, **Other** | The 4 separated parts. |
-| 5 | **Mute** | Silences that part (red while silenced). Press again to return to the previous volume. |
-| 6 | Part volume | Sets the volume of that part, from 0 to 100%. |
-| 7 | **Master Volume** | Sets the overall volume, from 0 to 200%. Going above 100% may cause distortion. |
-| 8 | **Speed** | Changes the playback speed from 50 to 150%. The pitch stays the same. |
-| 9 | **100%** | Returns the speed to the original 100% (shown only while the speed is changed). |
-| 10 | Position bar | Drag it to jump anywhere in the song. The A and B flags show the section that repeats. |
-| 11 | **Set A**, **Set B** | Sets the current position as the start (A) or the end (B) of the section to repeat. |
-| 12 | **Clear** | Clears the section and stops repeating it. |
-| 13 | **Previous**, **Next** | Moves to the previous or next song in the song list (with Shuffle: the song played before, or a random next one). Dimmed when there is nowhere to go. |
-| 14 | **Play**, **Pause** | Starts playback. While playing, it becomes "Pause"; press it to pause. |
-| 15 | **Repeat: Off**, **Repeat All**, **Repeat One**, **Shuffle** | Each press moves to the next mode: off, all songs, one song, shuffle. |
+| <img src="docs/num_01.png" alt="1" width="56"> | **Export** | Saves the current mix as an MP3 or WAV file (see "The Export window" below). |
+| <img src="docs/num_02.png" alt="2" width="56"> | **Separated songs** | Opens the list of songs you have separated. |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Open Another Song** | Opens a window to choose another song file. Once you choose one, the song selection screen appears. |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Vocals**, **Drums**, **Bass**, **Other** | The 4 separated parts. |
+| <img src="docs/num_05.png" alt="5" width="56"> | **Mute** | Silences that part (red while silenced). Press again to return to the previous volume. |
+| <img src="docs/num_06.png" alt="6" width="56"> | Part volume | Sets the volume of that part, from 0 to 100%. |
+| <img src="docs/num_07.png" alt="7" width="56"> | **Master Volume** | Sets the overall volume, from 0 to 200%. Going above 100% may cause distortion. |
+| <img src="docs/num_08.png" alt="8" width="56"> | **Speed** | Changes the playback speed from 50 to 150%. The pitch stays the same. |
+| <img src="docs/num_09.png" alt="9" width="56"> | **100%** | Returns the speed to the original 100% (shown only while the speed is changed). |
+| <img src="docs/num_10.png" alt="10" width="56"> | Position bar | Drag it to jump anywhere in the song. The A and B flags show the section that repeats. |
+| <img src="docs/num_11.png" alt="11" width="56"> | **Set A**, **Set B** | Sets the current position as the start (A) or the end (B) of the section to repeat. |
+| <img src="docs/num_12.png" alt="12" width="56"> | **Clear** | Clears the section and stops repeating it. |
+| <img src="docs/num_13.png" alt="13" width="56"> | **Previous**, **Next** | Moves to the previous or next song in the song list (with Shuffle: the song played before, or a random next one). Dimmed when there is nowhere to go. |
+| <img src="docs/num_14.png" alt="14" width="56"> | **Play**, **Pause** | Starts playback. While playing, it becomes "Pause"; press it to pause. |
+| <img src="docs/num_15.png" alt="15" width="56"> | **Repeat: Off**, **Repeat All**, **Repeat One**, **Shuffle** | Each press moves to the next mode: off, all songs, one song, shuffle. |
 <!-- /shot -->
 
 #### The song list (left side of the window)
@@ -144,16 +144,16 @@ The numbers in the pictures match the numbers in the tables.
 
 | No. | Name | What it does |
 |---|---|---|
-| 1 | List name | Shown once the list has been saved or opened. "(edited)" appears in front when the list differs from the saved file. |
-| 2 | **Open** | Opens a saved list. |
-| 3 | **Save** | Saves the list. The first time, you choose a name and a place. |
-| 4 | **Save as** | Saves the list under another name (shown once the list has been saved or opened). |
-| 5 | Play mark (▶) | Opens that song. It does not start playing until you press "Play". |
-| 6 | Song name | Click once to select, or double-click to open. A green dot marks a separated song. |
-| 7 | **(not separated)**, **File missing** | The song is not separated yet, or its file cannot be found. |
-| 8 | **Up**, **Down** | Moves the selected song up or down. |
-| 9 | **Remove** | Takes the selected song off the list. The song file is not deleted. |
-| 10 | **Add songs** | Opens a window to choose song files to add (up to 50 at once). |
+| <img src="docs/num_01.png" alt="1" width="56"> | List name | Shown once the list has been saved or opened. "(edited)" appears in front when the list differs from the saved file. |
+| <img src="docs/num_02.png" alt="2" width="56"> | **Open** | Opens a saved list. |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Save** | Saves the list. The first time, you choose a name and a place. |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Save as** | Saves the list under another name (shown once the list has been saved or opened). |
+| <img src="docs/num_05.png" alt="5" width="56"> | Play mark (▶) | Opens that song. It does not start playing until you press "Play". |
+| <img src="docs/num_06.png" alt="6" width="56"> | Song name | Click once to select, or double-click to open. A green dot marks a separated song. |
+| <img src="docs/num_07.png" alt="7" width="56"> | **(not separated)**, **File missing** | The song is not separated yet, or its file cannot be found. |
+| <img src="docs/num_08.png" alt="8" width="56"> | **Up**, **Down** | Moves the selected song up or down. |
+| <img src="docs/num_09.png" alt="9" width="56"> | **Remove** | Takes the selected song off the list. The song file is not deleted. |
+| <img src="docs/num_10.png" alt="10" width="56"> | **Add songs** | Opens a window to choose song files to add (up to 50 at once). |
 <!-- /shot -->
 
 #### The Separated songs window
@@ -163,13 +163,13 @@ The numbers in the pictures match the numbers in the tables.
 
 | No. | Name | What it does |
 |---|---|---|
-| 1 | Search box | Filters by title, artist, album or folder name. |
-| 2 | Number of songs and total size | The size of a separated result depends on the length of the song (about 310 MB for a three-and-a-half-minute song). |
-| 3 | **Open** | Opens the song without separating it again. |
-| 4 | **Add to list** | Adds the song to the song list on the left (dimmed if it is already there). |
-| 5 | **Delete** | Deletes the separated result, after asking you to confirm. The original song file is not deleted. The song that is open now cannot be deleted here. |
-| 6 | **Open now**, **In the list** | Marks the song that is open now, and songs that are in the song list. |
-| 7 | **Close** | Closes this window. |
+| <img src="docs/num_01.png" alt="1" width="56"> | Search box | Filters by title, artist, album or folder name. |
+| <img src="docs/num_02.png" alt="2" width="56"> | Number of songs and total size | The size of a separated result depends on the length of the song (about 310 MB for a three-and-a-half-minute song). |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Open** | Opens the song without separating it again. |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Add to list** | Adds the song to the song list on the left (dimmed if it is already there). |
+| <img src="docs/num_05.png" alt="5" width="56"> | **Delete** | Deletes the separated result, after asking you to confirm. The original song file is not deleted. The song that is open now cannot be deleted here. |
+| <img src="docs/num_06.png" alt="6" width="56"> | **Open now**, **In the list** | Marks the song that is open now, and songs that are in the song list. |
+| <img src="docs/num_07.png" alt="7" width="56"> | **Close** | Closes this window. |
 <!-- /shot -->
 
 #### The Export window
@@ -179,12 +179,12 @@ The numbers in the pictures match the numbers in the tables.
 
 | No. | Name | What it does |
 |---|---|---|
-| 1 | **Current mix** | The volumes and mutes used for the file. The speed is always 100%. |
-| 2 | **MP3**, **WAV** | Chooses the file format. |
-| 3 | **Export only the chosen section** | When turned on, only the part from A to B is exported (available once A and B are set on the song screen). |
-| 4 | **Choose…** | Chooses where to save the file, and its name. "Export" stays dimmed until you do this. |
-| 5 | **Export** | Starts exporting. |
-| 6 | **Close** | Closes this window. |
+| <img src="docs/num_01.png" alt="1" width="56"> | **Current mix** | The volumes and mutes used for the file. The speed is always 100%. |
+| <img src="docs/num_02.png" alt="2" width="56"> | **MP3**, **WAV** | Chooses the file format. |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Export only the chosen section** | When turned on, only the part from A to B is exported (available once A and B are set on the song screen). |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Choose…** | Chooses where to save the file, and its name. "Export" stays dimmed until you do this. |
+| <img src="docs/num_05.png" alt="5" width="56"> | **Export** | Starts exporting. |
+| <img src="docs/num_06.png" alt="6" width="56"> | **Close** | Closes this window. |
 <!-- /shot -->
 
 ### Step by step
