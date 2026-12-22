@@ -3,7 +3,7 @@
 // 画面の側の部品。親（Python）へは何も送らない。呼び手（ui.js）が、返りの形を見て親へ返す。
 // ブラウザでは globalThis.StemLoader、node では module.exports に出る（窓なしの試験が同じファイルを読む）。
 //
-// 入口は loadStems(opts) だけ。ほかは、窓なしで試験する純粋な計算（parseWav・fillChannels・stemUrl）。
+// 読み込みの入口は loadStems(opts) と loadOriginal(opts)。
 // 'use strict' 以外の外部依存・外の URL は無い（配信口の相対 URL だけを使う）。
 'use strict';
 
@@ -15,6 +15,8 @@
   // パート p の左右 = チャンネル 2p・2p+1。
   const PARTS = ['vocals', 'drums', 'bass', 'other'];
   const META_NAME = 'meta.json';
+  const ORIGINAL_NAME = 'original.wav';
+  const ORIGINAL_PART = 'other';
   const CHANNELS_PER_PART = 2; // ステレオ
   const TOTAL_CHANNELS = PARTS.length * CHANNELS_PER_PART;
 
@@ -112,8 +114,8 @@
     return new AudioBuffer({ numberOfChannels: TOTAL_CHANNELS, length: frames, sampleRate });
   }
 
-  function checkAborted(signal) {
-    if (signal && signal.aborted) throw new LoadError(KIND.CANCELLED, '読み込みを捨てた');
+  function checkAborted(signal, part) {
+    if (signal && signal.aborted) throw new LoadError(KIND.CANCELLED, '読み込みを捨てた', { part });
   }
 
   async function fetchBytes(fetchFn, url, signal, part, asJson) {
@@ -185,5 +187,37 @@
     return { buffer, frames, sampleRate, meta };
   }
 
-  return { PARTS, META_NAME, TOTAL_CHANNELS, KIND, LoadError, stemUrl, parseWav, fillChannels, loadStems };
+  // 元の曲の左右だけを「その他」に入れる。
+  async function loadOriginal(opts) {
+    const fetchFn = opts.fetchFn || globalThis.fetch.bind(globalThis);
+    const makeBuffer = opts.makeBuffer || defaultMakeBuffer;
+    const { base, job, signal } = opts;
+    const meta = await fetchBytes(fetchFn, stemUrl(base, job, META_NAME), signal, META_NAME, true);
+    if (!meta || meta.kind !== 'original' || !Number.isInteger(meta.samples) || meta.samples <= 0) {
+      throw new LoadError(KIND.BAD_DATA, 'Invalid original metadata', { part: META_NAME });
+    }
+
+    const part = 'original';
+    checkAborted(signal, part);   // meta.json を取った後・original.wav を取る前の中止も、part は original
+    const ab = await fetchBytes(fetchFn, stemUrl(base, job, ORIGINAL_NAME), signal, part, false);
+    checkAborted(signal, part);
+    let wav;
+    try {
+      wav = parseWav(ab);
+    } catch (e) {
+      if (e instanceof LoadError) { e.part = part; throw e; }
+      throw new LoadError(KIND.BAD_DATA, e.message, { part });
+    }
+    const { frames, sampleRate } = wav;
+    if (frames !== meta.samples) {
+      throw new LoadError(KIND.BAD_DATA, 'Original length does not match metadata', { part });
+    }
+    const buffer = makeBuffer(frames, sampleRate);
+    const left = PARTS.indexOf(ORIGINAL_PART) * CHANNELS_PER_PART;
+    fillChannels(wav.samples, frames, buffer.getChannelData(left), buffer.getChannelData(left + 1));
+    return { buffer, frames, sampleRate, meta };
+  }
+
+  return { PARTS, META_NAME, TOTAL_CHANNELS, KIND, LoadError, stemUrl, parseWav, fillChannels, loadStems,
+           ORIGINAL_NAME, ORIGINAL_PART, loadOriginal };
 });

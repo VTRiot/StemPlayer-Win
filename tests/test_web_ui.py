@@ -10,11 +10,11 @@ import json
 import os
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
+import node_guard
 import support
 from stemcore import config
 from web_render import kit, real_index  # noqa: F401  (画面の文字を入れて出す、本物の配信口。kit は real_index が使う試験の道具)
@@ -42,7 +42,7 @@ def run_ui_suite(node_exe: str, index_file: Path, extra_env: dict | None = None)
     """index_file: 配信口が出した index.html の本文を書いた物（画面の文字は辞書から入れて出すため。tests/web_render.py）。"""
     env = dict(os.environ, STEMPLAYER_CORE_CFG=json.dumps(_core_cfg()), STEMPLAYER_INDEX_HTML=str(index_file),
                **(extra_env or {}))
-    return subprocess.run(
+    return node_guard.run_node(
         [node_exe, "--test", "--test-reporter=spec", str(JS_DIR / "test_ui.cjs")],
         capture_output=True, text=True, encoding="utf-8", env=env,
         timeout=support.tcfg()["web_node_timeout_sec"], cwd=str(REPO),

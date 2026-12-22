@@ -17,6 +17,10 @@ pywebview の窓を 1 枚出し、配信口（`AppServer`）の URL を開く。
 
 外へ接続しない: 窓が開く URL は 127.0.0.1 の配信口だけ。
 
+二重の起動: 窓のある起動は、書く根ごとに 1 つ（`app/single.py`）。片付けより前に持ち主を決める。2 つ目の起動は、持ち主に
+「前に出て」と合図して、何も片付けず・窓を出さずに終わる。持ち主が閉じている途中なら、終わるのを待って普通に起こる。
+終わる 2 つ目の記録は、持ち主の記録とは別のファイル（`single.jsonl`）に書く。自己試験は、この決まりの外。
+
 アイコン（M7-icon）: 窓を作る前に、タスクバーが StemPlayer を 1 つの印にまとめる名前（AppUserModelID）を決め、窓が画面に出たら、
 窓の左上とタスクバーのアイコンを `[icon] ico` に替える（Windows の WM_SETICON）。どちらも失敗しても窓は今までどおり開き、
 記録へ 1 行（`app_id_error`・`window_icon_error`）書く（`window_icon_error` が残らない場合は下）。pywebview の `start(icon=...)` は、この版の Windows では
@@ -48,7 +52,7 @@ from typing import Any, Callable
 from stemcore import config
 from stemcore.i18n import t
 
-from . import settings
+from . import jobs, settings, single
 from .jobs import JobManager
 from .server import AppServer, SelfTestBench
 
@@ -65,7 +69,9 @@ MS_PER_SEC = 1000  # 真の定数: 秒からミリ秒へ（SendMessageTimeoutW �
 PICK_LABEL_REJECTED = re.compile(r"[^\w ]")  # ファイルを選ぶ窓の絞り込みの名前に使えない字（窓の部品が受けるのは \w と空白だけ。`pick_mp3`）
 SAVE_LABEL_KEYS = {"mp3": "dialog.save_mp3", "wav": "dialog.save_wav"}  # 書き出しの保存の窓の絞り込みの名前の鍵（形式 → 辞書の鍵）
 SELFTEST_TITLE_SUFFIX = "selftest"  # 自己試験の窓の題に付ける印（ふつうの窓と見分ける。確かめの台本も、この名前で窓を探す）
+SINGLE_LOG_FILE = "single.jsonl"  # 起動せずに終わる 2 つ目の記録（持ち主の記録のファイルには触らない）
 ICON_THREAD_NAME = "app-window-icon"  # アイコンを付ける係の名前（記録・試験で見つけるため）
+EXIT_SINGLE_STUCK = 1  # 持ち主が合図を受け取らず終わりもしないので、起こさずに終わるときの終了コード（0 でなければよい）
 
 
 def window_title(wcfg: dict | None = None, suffix: str = "") -> str:
@@ -244,6 +250,8 @@ class App:
         self.icon_setter = icon_setter or self._default_icon_setter
         self.server = server_factory(manager, picker=self.pick_mp3)
         self.server.set_saver(self.pick_save)  # 書き出しの保存の窓。配信口が口と管理を持つので、窓の側は保存の窓だけを渡す（窓は呼ばれるまで触らない）
+        self.server.set_multi_picker(self.pick_many)
+        self.server.set_list_dialogs(self.pick_list_save, self.pick_list_open)
 
     # ------------------------------------------------------------------ アイコン（失敗しても窓は開く）
     def _default_icon_setter(self, window: Any) -> None:  # noqa: ANN401
@@ -285,6 +293,8 @@ class App:
         """ドロップと `--open` の入口。受け付ける・断るは親の `select` が決める（ここでは決めない）。"""
         res = self.manager.select(path)
         self.manager.log.write("select_entry", source=source, accepted=res["accepted"], reason=res["reason"])
+        if res["accepted"]:
+            self.server.note_song(path)  # 開いた曲は左の一覧にも足す（後ろの係が足すので、待たない）
         return res
 
     def on_drop(self, event: Any) -> dict | None:  # noqa: ANN401
@@ -309,6 +319,20 @@ class App:
 
     def pick_mp3(self) -> str | None:
         """ファイル選択の窓（OS の窓）を開き、選ばれた 1 つを返す。配信口が、返ったパスを親の `select` へ渡す。"""
+        if self.window is None:
+            return None
+        picked = self._pick_song_files(allow_multiple=False)
+        self.manager.log.write("pick_dialog", chosen=bool(picked))
+        return str(picked[0]) if picked else None
+
+    def pick_many(self) -> list[str]:
+        """選んだ曲のパスを、窓が返した順に返す。"""
+        picked = self._pick_song_files(allow_multiple=True)
+        paths = [str(path) for path in picked] if picked else []
+        self.manager.log.write("pick_many_dialog", count=len(paths))
+        return paths
+
+    def _pick_song_files(self, *, allow_multiple: bool) -> Any:
         win = self.window
         if win is None:
             return None
@@ -323,10 +347,8 @@ class App:
         start_dir = self.song_start_dir()
         if start_dir:
             kw["directory"] = start_dir
-        picked = win.create_file_dialog(self.wv.FileDialog.OPEN, allow_multiple=False,
-                                        file_types=(f"{label} ({pattern})",), **kw)
-        self.manager.log.write("pick_dialog", chosen=bool(picked))
-        return str(picked[0]) if picked else None
+        return win.create_file_dialog(self.wv.FileDialog.OPEN, allow_multiple=allow_multiple,
+                                      file_types=(f"{label} ({pattern})",), **kw)
 
     def pick_save(self, suggested: str, fmt: str, start_dir: str | None) -> str | None:
         """書き出しの保存の窓（OS の窓）を開き、選ばれた保存先のパスを返す。やめたら None。形式は窓を出す前に決まっていて、絞り込みは
@@ -338,6 +360,35 @@ class App:
         picked = win.create_file_dialog(self.wv.FileDialog.SAVE, directory=start_dir or "", save_filename=suggested,
                                         file_types=(f"{label} (*.{fmt})",))
         self.manager.log.write("save_dialog", chosen=bool(picked))
+        if not picked:
+            return None
+        return str(picked[0] if isinstance(picked, (list, tuple)) else picked)
+
+    def _list_file_types(self) -> tuple[str]:
+        # 絞り込みの名前の字の制約は pick_mp3 と同じ（H78）
+        label = PICK_LABEL_REJECTED.sub(" ", t("dialog.song_list")).strip()
+        return (f"{label} (*{self.cfg['app']['playlist_suffix']})",)
+
+    def pick_list_save(self, suggested: str, start_dir: str) -> str | None:
+        """曲の一覧を保存する窓を開き、選ばれたパスを返す。やめたら None。"""
+        win = self.window
+        if win is None:
+            return None
+        picked = win.create_file_dialog(self.wv.FileDialog.SAVE, directory=start_dir, save_filename=suggested,
+                                        file_types=self._list_file_types())
+        self.manager.log.write("list_save_dialog", chosen=bool(picked))
+        if not picked:
+            return None
+        return str(picked[0] if isinstance(picked, (list, tuple)) else picked)
+
+    def pick_list_open(self, start_dir: str) -> str | None:
+        """曲の一覧を開く窓を開き、選ばれた 1 つを返す。やめたら None。"""
+        win = self.window
+        if win is None:
+            return None
+        picked = win.create_file_dialog(self.wv.FileDialog.OPEN, directory=start_dir, allow_multiple=False,
+                                        file_types=self._list_file_types())
+        self.manager.log.write("list_open_dialog", chosen=bool(picked))
         if not picked:
             return None
         return str(picked[0] if isinstance(picked, (list, tuple)) else picked)
@@ -430,18 +481,69 @@ class App:
             self.manager.log.write("server_stop_error", error=repr(err[0]))
 
 
+def _single_note(event: str, **fields: Any) -> None:  # noqa: ANN401
+    """持ち主になった起動が、親（`JobManager`）を作る前に書く、二重の起動の記録を 1 行。書けなくても、起動は止めない。"""
+    try:
+        jobs.EventLog(sink=jobs.FileSink(jobs._app_logs_dir())).write(event, **fields)
+    except Exception:  # noqa: BLE001  記録の置き場が分からない・作れない
+        pass
+
+
+def _follower_note(event: str, **fields: Any) -> None:  # noqa: ANN401
+    """起動せずに終わる 2 つ目の記録を 1 行書く。動いている持ち主の記録を壊さないよう、別のファイルに書く。
+    書けなくても、終わり方は変えない。"""
+    try:
+        path = jobs._app_logs_dir() / SINGLE_LOG_FILE
+        max_bytes = config.load()["app"]["log_max_bytes"]
+        jobs.EventLog(sink=lambda entry: single.append_line(path, entry, max_bytes)).write(event, **fields)
+    except Exception:  # noqa: BLE001  記録の置き場が分からない
+        pass
+
+
 def run(argv: list[str] | None = None, *, driver: Callable[[App, Any], None] | None = None,  # noqa: ANN401
         webview_module: Any = None, manager_factory: Callable[..., JobManager] = JobManager.for_app,  # noqa: ANN401
         server_factory: Callable[..., AppServer] = AppServer, exit_fn: Callable[[], None] | None = None,
-        icon_setter: Callable[[Any], None] | None = None, appid_setter: Callable[[], None] | None = None) -> None:
+        icon_setter: Callable[[Any], None] | None = None, appid_setter: Callable[[], None] | None = None,
+        single_raise: Callable[[Any], None] | None = None) -> None:
     """窓を開いて、閉じるまで待ち、後始末をする。`driver`・`exit_fn` は実機の確認の台本が使う入口
     （`python -m app.main` は渡さない）。`exit_fn` を渡さなければ、親は `shutdown()` の最後に自分で終わる。
-    `icon_setter`・`appid_setter` は、アイコンと タスクバーの名前を決める関数（既定は本物。試験は模型を渡す）。"""
+    `icon_setter`・`appid_setter` は、アイコンと タスクバーの名前を決める関数（既定は本物。試験は模型を渡す）。
+    `single_raise(window)` は、2 つ目の起動の合図で窓を前に出す関数（既定は `single.raise_window`。画面の係の中で呼ぶ）。
+    持ち主が固まっていて起こさないときは、`SystemExit`（0 でない）で終わる。"""
     args = parse_args(argv)
     if args.selftest is not None:  # 自己試験は、ふつうの起動と別の道（掃除をしない・曲を選ばない）。終了コードを返す
         run_selftest(args, webview_module=webview_module, manager_factory=manager_factory,
                      server_factory=server_factory, exit_fn=exit_fn, icon_setter=icon_setter, appid_setter=appid_setter)
         return
+    app_cfg = config.load()["app"]
+    poll_sec = config.load()["process"]["poll_sec"]
+    instance = single.claim(config.DATA_ROOT, app_cfg["single_wait_sec"], poll_sec,  # 片付けより前
+                            config.load()["server"]["request_timeout_sec"])
+    if instance.status != single.OWNER:
+        flags = {"open": args.open is not None, "restore": args.restore is not None}  # 曲のパスは書かない
+        if instance.status == single.STUCK:
+            _follower_note("single_stuck", **flags)
+            raise SystemExit(EXIT_SINGLE_STUCK)
+        _follower_note("single_second", **flags)
+        return
+    if instance.waited:
+        _single_note("single_wait")
+    if instance.error is not None:
+        _single_note("single_unavailable", error=instance.error)
+    try:
+        _run_window(args, instance, driver=driver, webview_module=webview_module, manager_factory=manager_factory,
+                    server_factory=server_factory, exit_fn=exit_fn, icon_setter=icon_setter, appid_setter=appid_setter,
+                    single_raise=single_raise)
+    finally:
+        instance.release(config.load()["process"]["exit_wait_sec"])  # 製品では、後始末の中で親が先に終わる
+
+
+def _run_window(args: argparse.Namespace, instance: single.Instance, *, driver: Callable[[App, Any], None] | None,
+                webview_module: Any, manager_factory: Callable[..., JobManager],  # noqa: ANN401
+                server_factory: Callable[..., AppServer], exit_fn: Callable[[], None] | None,
+                icon_setter: Callable[[Any], None] | None, appid_setter: Callable[[], None] | None,
+                single_raise: Callable[[Any], None] | None) -> None:
+    """持ち主の起動: 片付け → 窓 → 後始末。"""
     if webview_module is None:
         import webview as webview_module  # 窓を出すときだけ読む
     wv = webview_module
@@ -460,16 +562,19 @@ def run(argv: list[str] | None = None, *, driver: Callable[[App, Any], None] | N
         url = app.server.start()
         app.set_window(wv.create_window(window_title(cfg), url, width=cfg["width"], height=cfg["height"],
                                         min_size=(cfg["min_width"], cfg["min_height"])))
+        instance.attach(app.window, single_raise, manager.log.write)
         manager.log.write("window_open")
         wv.start(app.start_hook(driver), (app.window,), private_mode=True)  # 窓が消えるまで戻らない
         manager.log.write("window_closed")
     except BaseException as e:  # noqa: BLE001  失敗しても、後始末（親が終わる所）まで行く
+        instance.stop()  # 記録より先に。出ない窓を「在る」と答えないため
         try:
             manager.log.write("app_error", error=repr(e))
         except BaseException:  # noqa: BLE001
             pass
         traceback.print_exc()
     finally:
+        instance.stop()  # 閉じる知らせが来ない終わり方でも、後始末の前に受け取りをやめる
         app.close()
 
 

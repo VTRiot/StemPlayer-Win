@@ -398,7 +398,7 @@ test('部品の定義: PARTS は loader.js と同じ・既定の先読みは正�
   assert.equal(Mixer.GAIN_MAX, 1);
 });
 
-// ---- 操作 × 状態の表（報告の表と同じ）----
+// ---- 操作 × 状態の表----
 // 各セルで、結果（戻り値か投げる物）・状態・位置・出口の鳴り方を決まりどおりに確かめる
 const BUILD = {
   empty() { const ctx = new FakeCtx(SR); const events = []; const mixer = new Mixer(ctx, { onStateChange: (s, r) => events.push([s, r]) }); return { ctx, mixer, events }; },

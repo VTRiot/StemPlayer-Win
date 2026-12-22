@@ -1,0 +1,4 @@
+# 他人の部品と、その許諾の文は、1 バイトも変えずに持つ（改行を置き換えない。試験が sha256 で照合する）
+app/web/SignalsmithStretch.js -text
+app/web/SignalsmithStretch.LICENSE.txt -text
+licenses/** -text

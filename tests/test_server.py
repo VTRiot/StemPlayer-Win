@@ -4,7 +4,7 @@
 配信口は本物の 127.0.0.1 の口で、http.client から本物のつなぎ方で問い合わせる。窓も画面も出さない。
 結果のフォルダ・画面の部品は pytest の一時フォルダの中だけに作る（本物の _work/ には触らない）。
 
-受け口 × 親の状態（A・S・B・C・D・R・G）× 合言葉の有り無し、の表は、報告の「M3-B1 の節」にある。
+受け口 × 親の状態（A・S・B・C・D・R・G）× 合言葉の有り無し、の表。
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from test_jobs_select_load import Clock, _in_state, _mp3
 
 ALL = [STATE_A, STATE_S, STATE_B, STATE_C, STATE_D, STATE_R, STATE_G]
 EXTRA_FILES = ("extra.wav", "other.json", "vocals.wav.bak", "notes.txt")  # 結果のフォルダにある、5 つ以外のファイル
-STATE_KEYS = {"state", "job", "select_id", "name", "error", "notice", "progress", "features", "export"}
+STATE_KEYS = {"state", "job", "select_id", "name", "error", "notice", "progress", "features", "export", "memory", "source_kind", "playlist"}  # memory は P2-5 で足した（音量・位置の覚え）。source_kind は P2-6b-0 段 1b で足した（結果の種類）。playlist は P2-6b 段 3c-1 で足した（列の版の番号と、まとめて足す窓の印）
 
 
 def _timeout() -> float:

@@ -23,7 +23,14 @@
   --modal-pad: 20px;      /* 窓の内側の余白 */
   --modal-gap: 10px;      /* 窓の中の段と段の間 */
   --modal-dim: 0.6;       /* 背面を暗くする濃さ（0〜1） */
-  --top-gap: 12px;        /* 上の帯の部品の間 */
+  --side-width: 220px;    /* 左の柱（曲の一覧）の幅（狭い窓では下の @media で細くする。仮置き） */
+  --library-list-max-height: 45vh; /* 分離済みの曲の一覧の、窓の中での高さの上限（超えたら一覧の中だけ動く。仮置き） */
+  --top-gap: 12px;       /* 上の帯の部品の間 */
+  --seek-thumb: 16px;     /* 再生位置のバーのつまみの幅（区間の印の位置の端合わせに使う。仮置き。ブラウザの既定に合わせた値） */
+  --seek-bar-height: 24px; /* 再生位置のバーの高さ（印の帯の縦の位置がこれに従う） */
+  --section-flag-h: 20px; /* 区間の札（A・B）の高さ。バーの上の余白もこの分 */
+  --section-band-alpha: 0.3; /* 区間の帯の濃さ（0〜1） */
+  --section-dim: 0.45;    /* 有効でない区間の札・押せない繰り返しの切り替えの薄さ（0〜1） */
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -76,6 +83,12 @@ body {
 [data-icon="playlist"] { --icon: url("icon-playlist.svg"); }
 [data-icon="save"] { --icon: url("icon-save.svg"); }
 [data-icon="lock"] { --icon: url("icon-lock.svg"); }
+[data-icon="library"] { --icon: url("icon-library.svg"); }
+[data-icon="trash"] { --icon: url("icon-trash.svg"); }
+[data-icon="open-song"] { --icon: url("icon-open-song.svg"); }
+[data-icon="plus"] { --icon: url("icon-plus.svg"); }
+[data-icon="up"] { --icon: url("icon-up.svg"); }
+[data-icon="down"] { --icon: url("icon-down.svg"); }
 /* 再生と一時停止は、ui.js が書く data-playing に合わせて絵だけ替える（字は ui.js が書き換える） */
 .btn.play[data-icon="play"][data-playing="true"] { --icon: url("icon-pause.svg"); }
 .btn:hover:not(:disabled) { border-color: var(--text); }
@@ -112,19 +125,38 @@ body {
 @media (prefers-reduced-motion: reduce) { .wait-icon { animation: none; } }
 
 /* メイン画面 */
-.tracks { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 20px; min-height: 0; justify-content: center; }
+/* 縦の割り振り: 上の帯・全体の音量・速さ・下の再生の帯は、中身の高さのまま縮めない。残りの高さを 4 パートの行が等分する
+   （既定の窓 1100×720 で、行が上の帯や全体の音量に重なっていた）。行は、ミュートのボタンが収まる高さ（--track-min-h）より
+   低くしない。それでも入らない小さい窓では、4 パートの所だけが縦に動く。広い窓では、行は --track-max-h で止めて中央に寄せる */
+.top, .master, .speed, .transport { flex: none; }
+/* 4 パートの行が入り切らない時は、パートの所が中で縦に動く。それでも足りない時（知らせが重なる・窓が低い）は、メイン画面の全体が縦に動く */
+#screen-main { overflow-y: auto; }
+.tracks {
+  --track-min-h: 3.2rem;  /* ミュートのボタン（2.6rem）と上下の余白。仮置き */
+  --track-max-h: 5.4rem;  /* 広い窓での行の高さの上限（前の見た目の行の高さに近い値。仮置き） */
+  flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 20px; min-height: calc(var(--track-min-h) + 28px); justify-content: safe center; overflow-y: auto;   /* safe: 入り切らない時は上から並べる（中央寄せのままだと、上の行へ動かせない） */
+}
 .track {
-  display: grid; grid-template-columns: 8rem 2.6rem 1fr 4rem; align-items: center; gap: 16px;
-  background: var(--panel); border: 1px solid var(--line); border-left-width: 8px; border-radius: 8px; padding: 18px 20px;
+  display: grid; grid-template-columns: 8rem max-content 1fr 4rem; align-items: center; gap: 16px;
+  background: var(--panel); border: 1px solid var(--line); border-left-width: 8px; border-radius: 8px; padding: 0 20px;
+  flex: 1 1 0; min-height: var(--track-min-h); max-height: var(--track-max-h);
 }
 .track[data-part="vocals"] { border-left-color: var(--vocals); --c: var(--vocals); }
 .track[data-part="drums"] { border-left-color: var(--drums); --c: var(--drums); }
 .track[data-part="bass"] { border-left-color: var(--bass); --c: var(--bass); }
 .track[data-part="other"] { border-left-color: var(--other); --c: var(--other); }
 .track-name { font-size: 1.2rem; font-weight: 600; }
+#screen-main[data-mix="off"] .track { opacity: 0.6; }
+#main-original-badge { color: var(--sub); }
+.original-actions { display: none; }
+#screen-main[data-mix="off"] .original-actions {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center;
+  gap: var(--top-gap); padding: 0 20px 12px;
+}
+#tracks-note { margin: 0; }
 /* ミュートの切り替え（手本 main_A.png の M）。押されている間は赤く塗り、スライダーは薄くする */
 .mute {
-  width: 2.6rem; height: 2.6rem; padding: 0; border-radius: 6px; font: inherit; font-weight: 700; cursor: pointer;
+  min-width: 2.6rem; height: 2.6rem; padding: 0 12px; border-radius: 6px; font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap;
   background: var(--bg); color: var(--sub); border: 1px solid var(--line);
 }
 .mute:hover:not(:disabled) { border-color: var(--text); }
@@ -162,9 +194,96 @@ body {
 .master input[type="range"][data-boost="true"]::-webkit-slider-thumb { background: var(--master-boost); }
 .master input[type="range"]:disabled { opacity: 0.4; }
 
-.transport { border-top: 1px solid var(--line); padding: 14px 20px 18px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+/* 再生の速さ。全体の音量と同じ部品（つまみ・色の決まり）。上の段: 名前・つまみ・いまの %。下の段: 準備中などの一言と、100% に戻すボタン。
+   100% から外れている間は、全体の音量の「100% 超」と同じ橙。--fill・--unity は 0〜1 の割合（ui.js が渡す。つまみの範囲の中での位置） */
+.speed {
+  display: grid; grid-template-columns: 8rem 1fr 4rem; align-items: center; gap: 6px 16px;
+  margin: 0 20px 14px; padding: 4px 20px 0;
+}
+.speed-name { color: var(--sub); font-weight: 600; }
+.speed input[type="range"] {
+  --fill: 0.5; --unity: 0.5; --speed-thumb: 16px; --speed-track: 6px; --speed-off: #ff9f43;
+  --fill-x: calc(var(--speed-thumb) / 2 + (100% - var(--speed-thumb)) * var(--fill));
+  --unity-x: calc(var(--speed-thumb) / 2 + (100% - var(--speed-thumb)) * var(--unity));
+  -webkit-appearance: none; appearance: none; background: transparent; width: 100%; height: 24px;
+}
+.speed input[type="range"]::-webkit-slider-runnable-track {
+  height: var(--speed-track); border-radius: calc(var(--speed-track) / 2);
+  background: linear-gradient(to right,
+    var(--line) 0, var(--line) min(var(--fill-x), var(--unity-x)),
+    var(--speed-off) min(var(--fill-x), var(--unity-x)), var(--speed-off) max(var(--fill-x), var(--unity-x)),
+    var(--line) max(var(--fill-x), var(--unity-x)), var(--line) 100%);
+}
+.speed input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: var(--speed-thumb); height: var(--speed-thumb); border-radius: 50%;
+  background: var(--text); border: none; margin-top: calc((var(--speed-track) - var(--speed-thumb)) / 2);
+}
+.speed input[type="range"][data-off-unity="true"]::-webkit-slider-thumb { background: var(--speed-off); }
+.speed input[type="range"]:disabled { opacity: 0.4; }
+.speed-note { grid-column: 2; color: var(--sub); min-height: 1.4em; }
+.speed-reset { grid-column: 3; justify-self: end; }
+.speed-reset:disabled { visibility: hidden; }   /* 100% の時は、値の「100%」と 2 つ並んで見えるので出さない。場所は空けておく（出た時に、ほかの物が動かない） */
+.transport { border-top: 1px solid var(--line); padding: 14px 20px 18px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 16px; }
 .seek-row { display: grid; grid-template-columns: 3.5rem 1fr 3.5rem; align-items: center; gap: 12px; width: 100%; }
 .seek-row input[type="range"] { width: 100%; accent-color: var(--other); }
+/* 区間の印（P2-4 A4）。バー（input）と印の層は、seek-row の同じ升（2 列目・1 行目）に重ねる。バーは上に札の分の余白を持つ。
+   印の層は後に書いてあるので上に乗り、クリックはバーへ通す（pointer-events: none）。
+   層の左右をつまみの半分だけ内側にするので、印の left の % は、つまみの中心の位置と合う（ui.js が % を書く） */
+.seek-row > input[type="range"], .seek-row > .section-marks { grid-column: 2; grid-row: 1; }
+.seek-row > input[type="range"] { display: block; margin: var(--section-flag-h) 0 0; height: var(--seek-bar-height); }
+.seek-row > .time { grid-row: 1; align-self: end; line-height: var(--seek-bar-height); }
+.seek-row > .time:first-child { grid-column: 1; }
+.seek-row > .time:last-child { grid-column: 3; }
+.section-marks {
+  position: relative; margin: 0 calc(var(--seek-thumb) / 2); pointer-events: none;
+  align-self: stretch;   /* 升の上の端から始める（中央寄せのままだと、札と帯が升の半分だけ下へずれる） */
+}
+.section-band {
+  position: absolute; top: var(--section-flag-h); height: var(--seek-bar-height);
+  background: var(--other); opacity: var(--section-band-alpha); border-radius: 3px;
+}
+.section-flag {
+  position: absolute; top: 0; height: calc(var(--section-flag-h) - 4px); min-width: 1.4em; padding: 0 4px;
+  transform: translateX(-50%); box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--text); border-radius: 4px; background: var(--bg); color: var(--text);
+  font-size: 0.75rem; font-weight: 600; line-height: 1;
+}
+/* 札から下へ細い線（バーの下の端まで） */
+.section-flag::after {
+  content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: calc(4px + var(--seek-bar-height));
+  background: var(--text); transform: translateX(-50%);
+}
+.section-flag[data-dim="true"] { opacity: var(--section-dim); }
+.section-flag[hidden], .section-band[hidden] { display: none; }
+/* 区間を置くボタン: バーのすぐ下の右寄せ。小さく（絵の見た目を崩さない） */
+.section-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; margin-top: -6px; }
+.section-note { margin-right: auto; color: var(--sub); font-size: 0.85rem; min-height: 1.2em; }
+.section-btn { padding: 3px 10px; font-size: 0.85rem; border-radius: 999px; }
+/* 再生の行: 前の曲・再生・次の曲と、繰り返しのボタン（1 つの丸い枠に、状態の絵と字）。.transport が折り返しの並びなので、同じ行に並ぶ。
+   ボタンの幅はいちばん長い字に合わせて決め、一言は行の幅にも高さにも入れない（字や一言が替わっても、再生と次の曲が動かない） */
+/* .repeat は行の高さいっぱいに伸ばす: 一言が行の下の端から始まり、背の高い再生ボタンに掛からない */
+.repeat { position: relative; align-self: stretch; display: flex; align-items: center; }
+.repeat-switch {
+  --repeat-label-width: 8.5em;   /* いちばん長い字（全角 8 字）と少しの余り（仮置き） */
+  --repeat-pad-x: 12px;
+  display: inline-flex; align-items: center; justify-content: center; padding: 6px var(--repeat-pad-x); cursor: pointer;
+  min-width: calc(var(--repeat-label-width) + var(--icon-size) + var(--icon-gap) + 2 * var(--repeat-pad-x) + 2px);   /* 2px は左右の枠線 */
+  background: var(--panel); color: var(--text); border: 1px solid var(--text); border-radius: 999px; font: inherit; white-space: nowrap;
+}
+.repeat-switch:disabled { opacity: 0.4; cursor: default; }
+.repeat-switch[data-on="true"] { background: #232a3a; color: var(--other); border-color: var(--other); }
+/* 入だが、区間が有効な間は音に効かない: 薄くする（文は repeat-note） */
+.repeat-switch[data-on="true"][data-active="false"] { opacity: var(--section-dim); }
+/* 一言は、ボタンの下の余白に、右の端をそろえて左へ伸ばす */
+.repeat-note { position: absolute; top: 100%; right: 0; white-space: nowrap; color: var(--sub); font-size: 0.85rem; line-height: 1.2; }
+[data-icon="repeat"] { --icon: url("icon-repeat.svg"); }
+[data-icon="repeat-one"] { --icon: url("icon-repeat-one.svg"); }
+[data-icon="shuffle"] { --icon: url("icon-shuffle.svg"); }
+[data-icon="prev"] { --icon: url("icon-prev.svg"); }
+[data-icon="next"] { --icon: url("icon-next.svg"); }
+[data-icon="flag"] { --icon: url("icon-flag.svg"); }
+[data-icon="section-clear"] { --icon: url("icon-section-clear.svg"); }
 .time { font-variant-numeric: tabular-nums; color: var(--sub); }
 /* 書き出し: 口が閉じている時の鍵の印と「使えない」の文（書き出すのボタンの隣）。色は字の色に従う */
 .export-lock { color: var(--sub); white-space: nowrap; }
@@ -190,6 +309,10 @@ body {
 .export-mix-value { font-variant-numeric: tabular-nums; }
 .export-formats { display: flex; gap: var(--modal-gap); }
 .btn.fmt[aria-pressed="true"] { background: var(--accent); color: #04121f; border-color: var(--accent); font-weight: 600; }
+.export-section { display: flex; align-items: center; gap: var(--modal-gap); }
+.export-section-info { color: var(--sub); font-variant-numeric: tabular-nums; }
+.export-section-info[data-on="true"] { color: var(--text); }
+.export-section-note { margin: 0; }
 .export-dest-row { display: flex; align-items: center; gap: var(--modal-gap); }
 .export-dest { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .export-dest[data-empty="true"] { color: var(--sub); }
@@ -204,4 +327,128 @@ body {
 .export-path { color: var(--sub); word-break: break-all; font-size: 0.9rem; }
 .export-clipped { color: #ffd98a; }
 .modal-actions { margin-top: 4px; }
+
+/* 画面の骨組み（P2-6a-4a）: 左の柱（side。曲の一覧）と、5 つの画面（screens）の横並び */
+.app-body { flex: 1; display: flex; min-height: 0; min-width: 0; }
+/* 柱は縦の並び。縦に動くのは一覧だけで、見出し・下の 3 つのボタン・曲を足すは、いつも見える。文が長くて高さが足りない時は、文の所も動く */
+.side { flex: 0 0 auto; width: var(--side-width); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 0; overflow: hidden; }
+.side > * { flex: none; }
+.side-title { margin: 0; font-size: 1.1rem; font-weight: 600; }
+.side > .side-line { flex: 0 1 auto; min-height: 0; overflow: auto; margin: 0; font-size: 0.85rem; word-break: break-word; }
+.side-result { white-space: pre-line; }   /* 結果の行は改行でつないである */
+/* 一覧の名前は 1 行（入り切らない分は「…」）。開く・保存と確かめの組は、下の 3 つのボタンと同じ大きさで折り返す */
+.side > #playlist-file { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.playlist-files, .playlist-confirm { display: flex; flex-wrap: wrap; gap: 4px; }
+.playlist-confirm > p { flex-basis: 100%; margin: 0; font-size: 0.85rem; word-break: break-word; }
+.side > .playlist-list { flex: 1 1 0; min-height: 2.75rem; overflow: auto; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.playlist-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 6px; flex: none; padding: 3px 4px; border: 1px solid transparent; border-left-width: 4px; border-radius: 6px; }
+/* いまの曲は地と左の線、選んだ行は枠の色。重なっても両方分かる */
+.playlist-row[data-current="true"] { background: #232a3a; border-left-color: var(--bass); }
+.playlist-row[data-selected="true"] { border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); }
+.playlist-row[data-selected="true"]:not([data-current="true"]) { border-left-color: var(--accent); }
+.playlist-open { flex: none; padding: 2px 6px; }
+.playlist-open[data-icon]::before { margin-right: 0; }   /* 字が無いので、絵の右の間を取らない */
+.playlist-name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
+  background: none; border: 0; padding: 4px 0; color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer;
+}
+.playlist-status { flex: none; font-size: 0.7rem; white-space: nowrap; }
+.playlist-status[data-kind="ready"] { width: 8px; height: 8px; border-radius: 50%; background: var(--bass); }
+/* 字の印（未分離・見つからない）は 2 段目へ送る。同じ段に置くと、狭い柱では曲名が 2〜3 字しか残らない */
+.playlist-status[data-kind="needs_split"], .playlist-status[data-kind="missing"] { flex-basis: 100%; padding-left: 2.4rem; line-height: 1.2; }
+.playlist-status[data-kind="needs_split"] { color: var(--drums); }
+.playlist-status[data-kind="missing"] { color: var(--err); }
+.playlist-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.side > #playlist-dismiss { padding: 4px 6px; font-size: 0.8rem; }
+.playlist-tools > .btn, .playlist-files > .btn, .playlist-confirm > .btn { flex: 1 1 auto; padding: 4px 6px; font-size: 0.8rem; }
+/* 柱が出ている時だけ、右の画面が狭くなる分を折り返して受ける（柱が無い時の見え方は変えない） */
+.side:not([hidden]) + .screens .top { flex-wrap: wrap; }
+.side:not([hidden]) + .screens .title { flex-basis: 10rem; }
+.side:not([hidden]) + .screens .row { flex-wrap: wrap; }
+/* 横に狭い窓（最小の 760×520 を含む）だけ、柱を細くする（背の低いだけの窓では細くしない） */
+@media (max-width: 900px) {
+  :root { --side-width: 190px; }
+}
+/* 狭い窓: 選ぶ画面の枠の余白などを詰める */
+@media (max-width: 900px), (max-height: 600px) {   /* 横に狭い窓と、背の低い窓 */
+  /* 確かめの組が出ている間は使わない 3 つのボタンを隠し、状態の印の付いた 2 段の行が入る高さを空ける */
+  .side:has(#playlist-confirm:not([hidden])) > .playlist-tools { display: none; }
+  .side:not([hidden]) + .screens .drop-zone { padding: 24px 16px; }
+  .side:not([hidden]) + .screens .center { padding: 12px; }
+  /* 上の帯を 1 段に収める（2 段に折れると、その分だけ下が押されて、4 パートの行がほとんど見えなくなる） */
+  .side:not([hidden]) + .screens .top { padding: 8px 12px; gap: 6px; }
+  .side:not([hidden]) + .screens .top .btn { padding: 6px 8px; font-size: 0.8rem; }
+  .side:not([hidden]) + .screens .title { flex-basis: 4rem; font-size: 1.2rem; }
+  /* 分離していない曲の印と案内も 1 段に収める（理由は同じ） */
+  .side:not([hidden]) + .screens #main-original-badge { font-size: 0.75rem; }
+  .side:not([hidden]) + .screens #screen-main[data-mix="off"] .original-actions { flex-wrap: nowrap; padding: 0 20px 8px; }
+  .side:not([hidden]) + .screens #tracks-note { font-size: 0.85rem; }
+  .side:not([hidden]) + .screens #btn-split-now { flex: none; padding: 4px 10px; }
+  /* 全体の音量と速さを横に並べて、4 パートの行の場所を空ける（縦に積むと、パートが 2 行弱しか見えない）。
+     包む要素を足さず、メイン画面を 2 列の升にして、この 2 つだけを同じ段に置く */
+  /* 3 行目の下限は、行の最小の高さ（--track-min-h）と .tracks の上下の余白（--tracks-pad-y）。下の .tracks も同じ変数を使う */
+  #screen-main { --track-min-h: 2.3rem; --tracks-pad-y: 8px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(calc(var(--track-min-h) + 2 * var(--tracks-pad-y)), 1fr) auto auto auto; }
+  #screen-main > * { grid-column: 1 / -1; }
+  #screen-main > .top { grid-row: 1; }
+  #screen-main > .main-error { grid-row: 2; }
+  #screen-main > .tracks { grid-row: 3; padding-top: var(--tracks-pad-y); padding-bottom: var(--tracks-pad-y); gap: 6px; }
+  #screen-main > .tracks { --track-min-h: inherit; gap: 4px; min-height: 0; }
+  .track > .mute { min-height: 0; height: 1.9rem; padding-top: 0; padding-bottom: 0; }
+  #screen-main[data-mix="off"] { --tracks-pad-y: 4px; }
+  #screen-main > .original-actions { grid-row: 4; }
+  #screen-main > .transport { grid-row: 6; }
+  #screen-main > .master, #screen-main > .speed {
+    grid-row: 5; align-content: start; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: 1.7rem auto; gap: 0 8px; padding: 6px 0 0; margin-bottom: 4px;
+    border-top: 1px solid var(--line); font-size: 0.85rem;
+  }
+  #screen-main > .master { grid-column: 1; margin-left: 20px; margin-right: 10px; }
+  #screen-main > .speed { grid-column: 2; margin-left: 10px; margin-right: 20px; }
+  .master > .master-name, .speed > .speed-name { grid-column: 1; grid-row: 1; }
+  .master > .gain-label, .speed > .gain-label { grid-column: 3; grid-row: 1; }
+  .master > input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
+  /* 戻すボタンは、つまみの後（右）に置く: Tab で進む順（つまみ → ボタン）と、見た目の順をそろえる */
+  .speed > input[type="range"] { grid-column: 1; grid-row: 2; }
+  .speed > .speed-reset { grid-column: 2 / -1; grid-row: 2; padding: 1px 8px; font-size: 0.75rem; }
+  .speed > .speed-note { grid-column: 1 / -1; grid-row: 3; font-size: 0.8rem; }
+  /* 再生の行を 1 行に収める（柱の有無に関わらず） */
+  .transport { column-gap: 8px; }
+  .transport > .btn { padding: 6px 8px; font-size: 0.8rem; }
+  .transport > .btn.play { min-width: 7.5rem; padding: 10px 14px; font-size: 1rem; }
+  .repeat-switch { --repeat-pad-x: 8px; font-size: 0.8rem; }
+}
+.screens { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* 分離済みの曲の窓（P2-6a-4a）。枠の寸法は書き出しの窓（.modal・.modal-card）と同じ。行の高さ・幅は変数だけで替わる */
+.library-card { --library-width: 38rem; width: min(var(--library-width), 92%); }
+.library-stage { display: flex; flex-direction: column; gap: var(--modal-gap); }
+.library-stage[hidden] { display: none; }
+.library-line { margin: 0; }
+.library-search { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; color: inherit; color-scheme: dark; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+.library-search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.library-count:empty { position: absolute; }   /* 空の時は、場所（すき間）を取らない。読み上げに伝わるよう、要素は出したままにする */
+.library-total { margin: 0; color: var(--sub); font-variant-numeric: tabular-nums; }
+.library-warn { margin: 0; color: #ffd98a; border-left: 4px solid var(--drums); padding-left: 10px; }
+.library-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: var(--library-list-max-height); overflow: auto; }
+.library-row {
+  display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "name open delete" "meta open delete" "note note note";
+  column-gap: var(--modal-gap); align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px;
+}
+.library-row[data-valid="false"] { border-color: var(--err); }
+.library-row[data-current="true"] { border-color: var(--accent); }
+.library-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-meta { grid-area: meta; color: var(--sub); font-variant-numeric: tabular-nums; display: flex; gap: 8px; flex-wrap: wrap; }
+.library-badge { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; font-size: 0.8rem; }
+.library-badge[data-kind="broken"] { color: var(--err); border-color: var(--err); }
+.library-badge[data-kind="stale"] { color: #ffd98a; border-color: var(--drums); }
+.library-badge[data-kind="current"] { color: var(--accent); border-color: var(--accent); }
+.library-row[data-add="true"] { grid-template-columns: 1fr auto auto auto; grid-template-areas: "name open add delete" "meta open add delete" "note note note note"; }
+.library-row[data-artist="true"] { grid-template-areas: "name open delete" "artist open delete" "meta open delete" "note note note"; }
+.library-row[data-artist="true"][data-add="true"] { grid-template-areas: "name open add delete" "artist open add delete" "meta open add delete" "note note note note"; }
+.library-artist { grid-area: artist; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); font-size: 0.85rem; }
+.library-add { grid-area: add; }
+.library-badge[data-kind="listed"] { color: var(--bass); border-color: var(--bass); }
+.library-open { grid-area: open; }
+.library-delete { grid-area: delete; }
+.library-row-note { grid-area: note; margin: 4px 0 0; color: var(--sub); font-size: 0.85rem; }
+.library-confirm-text { margin: 0; font-size: 1.1rem; word-break: break-word; }
 .btn.play { min-width: 9rem; padding: 12px 28px; border-radius: 999px; background: var(--other); color: #0b0d12; border-color: var(--other); font-size: 1.1rem; font-weight: 600; }

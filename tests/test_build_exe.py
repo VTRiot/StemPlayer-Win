@@ -4,7 +4,7 @@
 0 でない終了コード EXIT_RUNNING で止まり・置き場のファイル（一覧と指紋）が変わらない事（同じ関数の呼び出しと、別のプロセスで回した終了コードの両方）／
 見分けが「置き場の下の実行ファイルのパス」か「パスが読めない同じ名前」だけな事（置き場の外・名前の前半が同じ別のフォルダは見ない）／PyInstaller の指定に、
 落とすと重みの読み込みが落ちる指定（numpy.core）・窓だけの指定・実在する .ico が入っている事／動いている物が無ければ PyInstaller を回しに行く事。
-見ていない物: 実際に PyInstaller を回して exe ができる事（本物の exe を作る確かめは報告書の条件 1）・使う人が使っている本物の StemPlayer・
+見ていない物: 実際に PyInstaller を回して exe ができる事（本物の exe は、作って確かめる）・使う人が使っている本物の StemPlayer・
 build_exe.py を直に起こす入口（`if __name__` の 1 行。別のプロセスの試験は、PyInstaller を回す関数を模型に替えた台本で main を呼ぶ）。
 試験は、一時の場所の偽物だけを起こし、終わりにその偽物だけを止めに行く（止めるのを試みるだけ。止まった事は確かめない）。どの試験も PyInstaller を回さない（回す関数を模型に替えてある。別のプロセスでも）。
 束ねる読み物は、写しを作らず、元のファイルから直に渡す（その一覧と、作る命令に消す呼び出しが無い事を見る試験がある）。
@@ -165,15 +165,17 @@ def test_pyinstaller_command_keeps_the_specs_that_matter(tmp_path):
 
 
 def test_bundle_sources_are_real_repo_files_without_backup_or_cache_names(tmp_path):
-    """見る物（C2 [1]）: (1) 束ねる一覧（bundle_data_files）が、偽の小さい木で、名前に .bak を含む物と __pycache__ を除き、ほかの物を元のファイルのまま
+    """見る物（C2 [1]）: (1) 束ねる一覧（bundle_data_files）が、偽の小さい木で、製品が使う種類だけを拾い（名前に .bak を含む物・開発の控えの形・__pycache__ を除く）、拾った物を元のファイルのまま
     （置き先は元の相対のフォルダ）並べる・除いたファイルが、呼んだ後も在る（中身・木へのファイルの追加は比べていない）。
     束ねるフォルダが 1 つでも無い・空のときは、一覧を作らずに落ちる（作る命令は、それを「作れなかった」にする）。(2) 本物のリポジトリで作った PyInstaller の命令の --add-data が、全部、リポジトリの
-    実在のファイルを指し・名前に .bak を含まず・重ならず・置き先が元の相対のフォルダと同じで・一覧が本物の木から別に数えた集まりと同じ。
+    実在のファイルを指し・名前に .bak を含まず・重ならず・置き先が元の相対のフォルダと同じ（git の追跡ファイルとの照合は、次の試験が見る）。
     (3) 作る命令（build_exe.py）の字の中に、消す呼び出し（rmtree・unlink・remove( ）が無い。
-    見ていない物: PyInstaller が実際に束ねた結果（報告書の束の一覧の前後の比べ）・本物の木の控えを消さない事そのもの（字の中に消す呼び出しが無い事で見る）。"""
+    見ていない物: PyInstaller が実際に束ねた結果（作った後に一覧で比べる）・本物の木の控えを消さない事そのもの（字の中に消す呼び出しが無い事で見る）。"""
     repo = tmp_path / "repo"
-    keep = ["config/default.toml", "config/lang/ja.toml", "app/web/index.html", "app/assets/StemPlayer.ico"]
-    skip = ["config/default.toml.bak.m7", "app/web/index.html.bak", "app/assets/x.bak.png", "app/web/__pycache__/x.pyc"]
+    keep = ["config/default.toml", "config/lang/ja.toml", "app/web/index.html", "app/web/mixer.js", "app/web/style.css", "app/web/icon-play.svg",
+            "app/web/splash.png", "app/web/SignalsmithStretch.js", "app/web/SignalsmithStretch.LICENSE.txt", "app/assets/StemPlayer.ico"]
+    skip = ["config/default.toml.bak.m7", "app/web/index.html.bak", "app/web/x.bak.png", "app/web/__pycache__/x.js",
+            "app/web/mixer.js.mutbase.p24a2b", "app/web/ui.js.pre_mut_p24b2", "app/web/mixer.js.p23f2.good", "app/web/mixer.js.p24a1_final"]
     for rel in (*keep, *skip):
         p = repo / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -191,12 +193,21 @@ def test_bundle_sources_are_real_repo_files_without_backup_or_cache_names(tmp_pa
     assert srcs and all(s.is_file() and s.is_relative_to(REPO) and ".bak" not in s.name for s in srcs), srcs
     assert len(set(srcs)) == len(srcs), "同じ元のファイルを 2 回渡している"
     assert all(dest == s.parent.relative_to(REPO).as_posix() for s, (_, dest) in zip(srcs, pairs))
-    expected = {p for rel in build_exe.BUNDLED_DIRS for p in (REPO / rel).rglob("*")
-                if p.is_file() and ".bak" not in str(p.relative_to(REPO / rel)) and "__pycache__" not in p.parts}
-    assert set(srcs) == expected
-
     text = (TOOLS / "build_exe.py").read_text(encoding="utf-8")
     assert not [w for w in ("rmtree", "unlink", "remove(") if w in text]
+
+
+def test_bundle_list_is_the_tracked_files_of_the_bundled_folders():
+    """見る物: 本物の木の束ねる一覧が、束ねるフォルダの git の追跡ファイル（git ls-files）と同じ（開発の残り物が混ざる・製品の読み物に新しい種類を
+    足して束ねる種類に入れ忘れる、のどちらでも落ちる。新しい読み物は git に足すまで落ちる）。git が使えない所では飛ばす。"""
+    try:
+        r = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", *build_exe.BUNDLED_DIRS], capture_output=True, timeout=60)
+    except OSError as e:
+        pytest.skip(f"git を起こせない: {e}")
+    if r.returncode != 0:
+        pytest.skip("git の追跡ファイルを読めない（git のリポジトリでない等）")
+    tracked = {REPO / name.decode("utf-8") for name in r.stdout.split(b"\0") if name}
+    assert {src for src, _ in build_exe.bundle_data_files()} == tracked
 
 
 # ---------------------------------------------------------------------- 010-C1a: 条件 19（パスが読めない物・終了コード・--name・--dist）
@@ -297,6 +308,17 @@ def test_dist_other_than_the_default_gets_its_own_work_dir(tmp_path, monkeypatch
         cmd, log_dir = seen[-1]
         assert Path(cmd[cmd.index("--workpath") + 1]).is_relative_to(work) and Path(cmd[cmd.index("--specpath") + 1]).is_relative_to(work)
         assert Path(log_dir).is_relative_to(work)
+
+
+def test_pyinstaller_command_excludes_the_development_only_modules(tmp_path):
+    """見る物: 命令が、試験の道具・exe を作る道具・その依存を --exclude-module で外している。製品が使う部品は外していない。
+    見ていない物: 出来た束に本当に入っていないか（作った後の PYZ-00.toc と _internal の一覧で見る）。"""
+    cmd = build_exe.pyinstaller_command(tmp_path, "StemPlayer")
+    excluded = {cmd[i + 1] for i, a in enumerate(cmd) if a == "--exclude-module"}
+    assert {"pytest", "_pytest", "pluggy", "iniconfig", "pygments", "colorama", "altgraph", "pefile", "win32ctypes",
+            "PyInstaller", "setuptools"} <= excluded
+    assert not excluded & {"app", "stemcore", "torch", "torchaudio", "numpy", "demucs", "webview", "soundfile", "tqdm", "psutil",
+                           "clr", "clr_loader", "pythonnet", "cffi", "packaging"}
 
 
 def test_build_exe_text_has_no_control_chars():

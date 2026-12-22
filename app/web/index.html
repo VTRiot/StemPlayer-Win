@@ -19,6 +19,37 @@
        - 注釈（この囲みを含む）の中に、印の形を書かない。印を足すときは、同じ試験が通る事を確かめる -->
 <div id="notice" class="notice" role="status" hidden></div>
 
+<!-- 画面の骨組み（P2-6a-4a）。app-body は横の並び: 左の柱（side。曲の一覧。P2-6b 段 4a。見せるかは ui.js が決める）と、
+     5 つの画面（screens）。柱は section にしない（画面の切り替えの対象は下の 5 つの section だけ） -->
+<div id="app-body" class="app-body">
+<aside id="side" class="side" hidden data-i18n-aria-label="playlist.title">
+  <h2 class="side-title" data-i18n="playlist.title"></h2>
+  <p id="playlist-file" class="sub side-line" hidden></p>
+  <div id="playlist-files" class="playlist-files" role="group" hidden data-i18n-aria-label="playlist.files">
+    <button id="playlist-open-file" type="button" class="btn" disabled data-icon="folder-open" data-i18n="playlist.open_file" data-i18n-aria-label="playlist.open_file_aria"></button>
+    <button id="playlist-save" type="button" class="btn" disabled data-icon="save" data-i18n="playlist.save" data-i18n-aria-label="playlist.save_aria"></button>
+    <button id="playlist-save-as" type="button" class="btn" disabled hidden data-icon="save" data-i18n="playlist.save_as"></button>
+  </div>
+  <div id="playlist-confirm" class="playlist-confirm" role="group" hidden data-i18n-aria-label="playlist.confirm_text">
+    <p id="playlist-confirm-text" class="side-line" data-i18n="playlist.confirm_text"></p>
+    <button id="playlist-confirm-open" type="button" class="btn" data-icon="folder-open" data-i18n="playlist.confirm_open"></button>
+    <button id="playlist-confirm-cancel" type="button" class="btn" data-icon="close" data-i18n="playlist.confirm_cancel"></button>
+  </div>
+  <p id="playlist-message" class="error-text side-line" role="alert" hidden></p>
+  <p id="playlist-result" class="side-line side-result" role="status" hidden></p>
+  <button id="playlist-dismiss" type="button" class="btn side-dismiss" hidden data-icon="close" data-i18n="playlist.dismiss"></button>
+  <p id="playlist-empty" class="sub side-line" hidden></p>
+  <ol id="playlist-list" class="playlist-list"></ol>
+  <div id="playlist-tools" class="playlist-tools" role="group" data-i18n-aria-label="playlist.tools">
+    <button id="playlist-up" type="button" class="btn" disabled data-icon="up" data-i18n="playlist.up" data-i18n-aria-label="playlist.up_aria"></button>
+    <button id="playlist-down" type="button" class="btn" disabled data-icon="down" data-i18n="playlist.down" data-i18n-aria-label="playlist.down_aria"></button>
+    <button id="playlist-remove" type="button" class="btn" disabled data-icon="close" data-i18n="playlist.remove" data-i18n-aria-label="playlist.remove_aria"></button>
+  </div>
+  <p id="playlist-picking" class="sub side-line" role="status" hidden data-i18n="playlist.picking"></p>
+  <button id="playlist-pick" type="button" class="btn" disabled data-icon="plus" data-i18n="playlist.pick"></button>
+</aside>
+<div id="screens" class="screens">
+
 <!-- 起動画面。最初から見えている（hidden を付けない）。状態の返事が来て別の画面に替わると、ui.js が隠す -->
 <section id="screen-connecting" class="screen center splash">
   <img id="splash-icon" class="splash-icon" src="splash.png" width="128" height="128" alt="StemPlayer">
@@ -37,15 +68,21 @@
     <p class="sub" data-i18n="page.select_hint"></p>
     <p id="select-name" class="song-name" hidden></p>
     <p id="select-error" class="error-text" role="alert" hidden></p>
+    <p id="select-original-note" class="error-text" role="alert" hidden></p>
     <div class="row">
       <button id="btn-pick" type="button" class="btn" disabled data-icon="folder-open" data-i18n="page.pick"></button>
       <button id="btn-start" type="button" class="btn primary" disabled hidden data-icon="split" data-i18n="page.start"></button>
+      <button id="btn-play-original" type="button" class="btn" disabled hidden data-icon="play" data-i18n="page.play_original"></button>
     </div>
     <!-- 押した返事を待つ間（曲を選ぶ・分離を始める）だけ見える。ui.js が hidden を決める。帯は左右に流れる（割合は無い） -->
     <div id="select-busy" class="select-busy" role="status" hidden>
       <p class="sub" data-i18n="page.select_busy"></p>
       <div class="bar" data-indeterminate="true"><div class="bar-fill"></div></div>
     </div>
+  </div>
+  <!-- 分離済みの曲の窓を開く（選ぶ画面）。ドロップの箱の外に置く（箱は、曲のファイルを落とす所） -->
+  <div class="row">
+    <button id="btn-library-select" type="button" class="btn" disabled data-icon="library" data-i18n="library.open"></button>
   </div>
 </section>
 
@@ -65,54 +102,93 @@
   </div>
 </section>
 
-<section id="screen-main" class="screen" hidden>
+<section id="screen-main" class="screen" data-mix="on" hidden>
   <header class="top">
     <h1 id="main-title" class="title"></h1>
+    <span id="main-original-badge" hidden data-i18n="page.original_badge"></span>
     <span id="export-lock" class="export-lock" data-icon="lock" data-i18n="page.export_locked" hidden></span>
     <button id="btn-export" type="button" class="btn" disabled data-icon="save" data-i18n="page.export_open"></button>
+    <button id="btn-library-main" type="button" class="btn" disabled data-icon="library" data-i18n="library.open"></button>
     <button id="btn-open-other" type="button" class="btn" disabled data-icon="swap" data-i18n="page.open_other"></button>
   </header>
   <p id="main-error" class="error-text main-error" role="alert" hidden></p>
   <div class="tracks">
     <div class="track" data-part="vocals">
       <span class="track-name" data-i18n="page.part_vocals"></span>
-      <button id="mute-vocals" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_vocals" disabled>M</button>
+      <button id="mute-vocals" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_vocals" data-i18n="page.mute_short" disabled></button>
       <input id="gain-vocals" type="range" min="0" max="100" step="1" value="100" data-i18n-aria-label="page.gain_vocals">
       <span id="gain-label-vocals" class="gain-label">100%</span>
     </div>
     <div class="track" data-part="drums">
       <span class="track-name" data-i18n="page.part_drums"></span>
-      <button id="mute-drums" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_drums" disabled>M</button>
+      <button id="mute-drums" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_drums" data-i18n="page.mute_short" disabled></button>
       <input id="gain-drums" type="range" min="0" max="100" step="1" value="100" data-i18n-aria-label="page.gain_drums">
       <span id="gain-label-drums" class="gain-label">100%</span>
     </div>
     <div class="track" data-part="bass">
       <span class="track-name" data-i18n="page.part_bass"></span>
-      <button id="mute-bass" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_bass" disabled>M</button>
+      <button id="mute-bass" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_bass" data-i18n="page.mute_short" disabled></button>
       <input id="gain-bass" type="range" min="0" max="100" step="1" value="100" data-i18n-aria-label="page.gain_bass">
       <span id="gain-label-bass" class="gain-label">100%</span>
     </div>
     <div class="track" data-part="other">
       <span class="track-name" data-i18n="page.part_other"></span>
-      <button id="mute-other" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_other" disabled>M</button>
+      <button id="mute-other" type="button" class="mute" aria-pressed="false" data-i18n-aria-label="page.mute_other" data-i18n="page.mute_short" disabled></button>
       <input id="gain-other" type="range" min="0" max="100" step="1" value="100" data-i18n-aria-label="page.gain_other">
       <span id="gain-label-other" class="gain-label">100%</span>
     </div>
+  </div>
+  <div class="original-actions">
+    <p id="tracks-note" role="status" hidden data-i18n="page.original_tracks_note"></p>
+    <button id="btn-split-now" type="button" class="btn" disabled hidden data-icon="split" data-i18n="page.split_now" data-i18n-aria-label="page.split_now_aria"></button>
   </div>
   <div class="master" data-i18n-aria-label="page.master_name">
     <span class="master-name" data-i18n="page.master_name"></span>
     <input id="gain-master" type="range" min="0" max="200" step="1" value="100" data-i18n-aria-label="page.master_gain">
     <span id="gain-label-master" class="gain-label">100%</span>
   </div>
+  <div class="speed" data-i18n-aria-label="page.speed_name">
+    <span class="speed-name" data-i18n="page.speed_name"></span>
+    <input id="speed" type="range" min="50" max="150" step="5" value="100" data-i18n-aria-label="page.speed_slider" disabled>
+    <span id="speed-label" class="gain-label">100%</span>
+    <span id="speed-note" class="speed-note" role="status" aria-live="polite"></span>
+    <button id="speed-reset" type="button" class="btn speed-reset" data-i18n="page.speed_reset" data-i18n-aria-label="page.speed_reset_aria" disabled></button>
+  </div>
   <footer class="transport">
     <div class="seek-row">
       <span id="time-pos" class="time">0:00</span>
       <input id="seek" type="range" min="0" max="0" step="any" value="0" data-i18n-aria-label="page.seek" disabled>
+      <!-- 区間の印（P2-4 A4）。バーと同じ升に重ねる飾り（クリックはバーへ通す）。位置は ui.js が % で書く -->
+      <div id="section-marks" class="section-marks" data-kind="none" aria-hidden="true">
+        <span id="section-band" class="section-band" hidden></span>
+        <span id="section-flag-a" class="section-flag" data-flag="a" data-dim="false" hidden data-i18n="page.section_flag_a"></span>
+        <span id="section-flag-b" class="section-flag" data-flag="b" data-dim="false" hidden data-i18n="page.section_flag_b"></span>
+      </div>
       <span id="time-dur" class="time">0:00</span>
     </div>
+    <!-- 区間を置くボタン（P2-4 A4。絵に無い物）。バーのすぐ下の右寄せ -->
+    <div id="section-row" class="section-row" role="group" data-i18n-aria-label="page.section_group">
+      <span id="section-note" class="section-note" role="status" aria-live="polite"></span>
+      <button id="section-mark-a" type="button" class="btn section-btn" disabled data-icon="flag" data-i18n="page.section_mark_a" data-i18n-aria-label="page.section_mark_a_aria"></button>
+      <button id="section-mark-b" type="button" class="btn section-btn" disabled data-icon="flag" data-i18n="page.section_mark_b" data-i18n-aria-label="page.section_mark_b_aria"></button>
+      <button id="section-clear" type="button" class="btn section-btn" disabled data-icon="section-clear" data-i18n="page.section_clear" data-i18n-aria-label="page.section_clear_aria"></button>
+    </div>
+    <!-- 前の曲・次の曲（P2-6b 段 4b）。曲の一覧が在る時だけ、ui.js が出す -->
+    <button id="btn-prev" type="button" class="btn" disabled hidden data-icon="prev" data-i18n="page.prev_song"></button>
     <button id="btn-play" type="button" class="btn play" data-playing="false" disabled data-icon="play" data-i18n="page.play"></button>
+    <button id="btn-next" type="button" class="btn" disabled hidden data-icon="next" data-i18n="page.next_song"></button>
+    <!-- 繰り返し（P2-4 A4・P2-6b 段 4b）。押すたびに 切・全曲・単曲・ランダム を回る 1 つの丸いボタン。絵・字・読み上げの名前は ui.js が状態に合わせて書く -->
+    <div class="repeat">
+      <button id="repeat-toggle" type="button" class="repeat-switch" data-mode="off" data-on="false" data-active="false" disabled data-icon="repeat">
+        <span id="repeat-name" class="repeat-name" data-i18n="page.repeat_off"></span>
+      </button>
+      <span id="repeat-note" class="repeat-note" role="status" aria-live="polite"></span>
+    </div>
   </footer>
 </section>
+
+</div>
+</div>
 
 <!-- 書き出しの窓。画面の中央に重ねて出す（screen-main の外。部分の切り替えとは別に ui.js が hidden を決める）。
      部品は全部ここに置き、ui.js は hidden と字だけを書き換える（要素は作らない） -->
@@ -133,6 +209,12 @@
       <button id="export-fmt-mp3" type="button" class="btn fmt" aria-pressed="true" data-i18n="page.export_format_mp3"></button>
       <button id="export-fmt-wav" type="button" class="btn fmt" aria-pressed="false" data-i18n="page.export_format_wav"></button>
     </div>
+    <!-- 区間だけを書き出す選び（P2-4 B2）。区間が有効な時だけ押せる。入・切は aria-pressed と data-on -->
+    <div class="export-section">
+      <button id="export-section" type="button" class="btn fmt" aria-pressed="false" data-on="false" disabled data-icon="flag" data-i18n="page.export_section"></button>
+      <span id="export-section-info" class="export-section-info"></span>
+    </div>
+    <p id="export-section-note" class="sub export-section-note" role="status" aria-live="polite"></p>
     <p class="sub" data-i18n="page.export_dest_label"></p>
     <div class="export-dest-row">
       <span id="export-dest" class="export-dest"></span>
@@ -157,8 +239,38 @@
   </div>
 </div>
 
+<!-- 分離済みの曲の窓（P2-6a-4a）。書き出しの窓と同じ型で、画面の中央に重ねる（app-body の外）。
+     枠は全部ここに置く。曲の行（一覧の中身）だけは ui.js が作る（行の数が決まっていないため）。
+     窓は 2 段: 一覧の段（library-list-stage）と、消す前の確かめの段（library-confirm-stage）。どちらかだけが見える -->
+<div id="library-dialog" class="modal" role="dialog" aria-modal="true" data-i18n-aria-label="library.title" hidden>
+  <div class="modal-card library-card">
+    <h2 class="modal-title" data-i18n="library.title"></h2>
+    <p id="library-message" class="error-text library-line" role="alert" hidden></p>
+    <div id="library-list-stage" class="library-stage">
+      <input id="library-search" class="library-search" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="library.search" data-i18n-aria-label="library.search">
+      <p id="library-count" class="library-total library-count" role="status"></p>
+      <p id="library-total" class="library-total"></p>
+      <p id="library-warn" class="library-warn" role="status" hidden></p>
+      <p id="library-empty" class="sub" hidden></p>
+      <ul id="library-list" class="library-list"></ul>
+      <div class="row modal-actions">
+        <button id="library-close" type="button" class="btn" disabled data-icon="close" data-i18n="library.close"></button>
+      </div>
+    </div>
+    <div id="library-confirm-stage" class="library-stage" hidden>
+      <p id="library-confirm-text" class="library-confirm-text"></p>
+      <p id="library-confirm-keep" class="sub" data-i18n="library.confirm_keep"></p>
+      <div class="row modal-actions">
+        <button id="library-confirm-delete" type="button" class="btn primary" disabled data-icon="trash" data-i18n="library.confirm_delete"></button>
+        <button id="library-confirm-cancel" type="button" class="btn" disabled data-icon="close" data-i18n="library.confirm_cancel"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script type="application/json" id="i18n-catalog"></script>
 <script src="loader.js"></script>
+<script src="SignalsmithStretch.js"></script>
 <script src="mixer.js"></script>
 <script src="ui_core.js"></script>
 <script src="ui.js"></script>

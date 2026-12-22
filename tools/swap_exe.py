@@ -4,7 +4,7 @@
     python tools/swap_exe.py --no-build            作る所を飛ばす（閉じて起こし直すだけ。窓の確かめの台本が使う）
     python tools/swap_exe.py --dist D --data-root R   置き場の親・画面を読んで起こす exe へ渡す書く根を替える（台本・試験用。既定が本番）
 
-使う時（E13）: 利用者が操作していない時（離席の列）にだけ回す。読み取りから閉じる合図までの間（ミリ秒〜数十ミリ秒）に利用者が分離を押した場合は、
+使う時（E13）: 利用者が操作していない時にだけ回す。読み取りから閉じる合図までの間（ミリ秒〜数十ミリ秒）に利用者が分離を押した場合は、
 守らない（その分離は、通常の後始末で止まる。進行中の 1 回が消えるだけで、残る結果やファイルは壊れない）。
 
 順番: 相手を見つける（build_exe.find_running）→ 画面を読み取る（記録 app_events.jsonl と meta.json）→ 止まる場合は止まる →
@@ -341,9 +341,9 @@ def real_launch(exe: Path, argv: list[str], env: dict[str, str] | None, cwd: Pat
     """新しい StemPlayer を、この命令（と、その親）が終わっても生き続けるよう努める形で起こす（抜けられたかは命令からは分からない。下）。待たない。
 
     切り離し: DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP（親の端末・Ctrl+C から離す）と、束（Job Object）から抜ける CREATE_BREAKAWAY_FROM_JOB。
-    実測（報告書「E10」）: 束が BREAKAWAY_OK か SILENT_BREAKAWAY_OK を持つときは抜けて、束が閉じられても生き残る。どちらも持たない束では、指定は
+    実測（E10）: 束が BREAKAWAY_OK か SILENT_BREAKAWAY_OK を持つときは抜けて、束が閉じられても生き残る。どちらも持たない束では、指定は
     断られもせず・抜けもしない（子は束の中のまま、束を閉じると終わる）。束の持ち物は、入れ子のとき、この命令の側から確かに読めない（NULL の問い合わせは
-    いちばん外の束を返す）ので、抜けられたかは起こす前にも後にも分からない。生き残るかは、離席の列の仕事が終わった後に外から見る（E16）。
+    いちばん外の束を返す）ので、抜けられたかは起こす前にも後にも分からない。生き残るかは、この命令が終わった後に外から見る（E16）。
     指定が ERROR_ACCESS_DENIED で断られたとき（束が 1 段で、抜けを許さない場合の定めの動き。未検証）だけ、指定なしでもう 1 度起こし、breakaway=False で返す
     （この道では、束を閉じられると新しい窓も片付けられうる。run が警告を出す）。それ以外の OSError はそのまま上げる（起こせなかった。終了 7）。"""
     kw: dict[str, Any] = dict(env=env, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)

@@ -5,7 +5,7 @@
 入口の環境変数の名前と隠しの引数が製品の物と同じ／`--stemcore-child` の振り分け（関数と、別のプロセスの実際の子の入口）／標準入出力が None のとき、
 子の入口が、常に成功する模型の本体を呼べる（本物の子の本体の動きは見ない）・launcher が記録の置き場も使えないときに書ける出力を付ける（捨てる先かどうかは見ない）／立ち上がりの失敗が書く根の下の launch_error.txt に残る／
 launcher の記録・次の置き場・作業フォルダが書く根の下になる（launcher の隣・束の中には書かない）／tools/ で exe の見分け・LOCALAPPDATA が現れる所。
-見ていない物: 実 exe（報告書の条件 5・10 の実測）・窓・実際の分離・壊した設定ファイルを実 exe に渡す道（束ねた設定は外から壊せない。
+見ていない物: 実 exe（条件 5・10 の実測）・窓・実際の分離・壊した設定ファイルを実 exe に渡す道（束ねた設定は外から壊せない。
 設定が読めない失敗は、設定を読む関数を落とす模型で見る）。
 """
 from __future__ import annotations
@@ -234,7 +234,7 @@ def _code_lines(path: Path) -> list[str]:
 def test_exe_mark_in_tools_only_in_the_two_exe_files():
     """見る物: tools/*.py の実行される行で、exe の見分け（sys.frozen・"frozen"・_MEIPASS）と LOCALAPPDATA が現れてよいのは
     stemplayer_exe.py・build_exe.py の 2 つだけ（D7）。launcher（launch_stemplayer.py）は 0 件。
-    見ていない物: 2 つのファイルに実際に現れる事（両方から消えても通る）・tools/ の下のフォルダ（probe_webview）・tests/・.py 以外。"""
+    見ていない物: 2 つのファイルに実際に現れる事（両方から消えても通る）・tools/ の下のフォルダ・tests/・.py 以外。"""
     hits = {p.name: sum(len(EXE_MARK.findall(ln)) for ln in _code_lines(p)) for p in TOOLS.glob("*.py")}
     assert {k for k, v in hits.items() if v} <= ALLOWED, hits
     assert hits["launch_stemplayer.py"] == 0

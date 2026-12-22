@@ -31,8 +31,7 @@ JS_EXCLUDED = {
     ("ui_core.js", "loader.loadStems が無い"): "create の引数の誤り。作る側が読む例外",
     ("ui_core.js", "パートが不正: "): "setGain・toggleMute の引数の誤り（2 か所）。呼ぶ側が読む例外",
     ("ui_core.js", "音量は数"): "setGain の引数の誤り。呼ぶ側が読む例外",
-    ("ui_core.js", "全体の音量は数"): "setMasterGain の引数の誤り。呼ぶ側が読む例外",
-    ("ui.js", "入口の URL の形が違う: "): "boot が入口の URL を読めないときの例外。窓を作る側が読む",
+    ("ui_core.js", "全体の音量は数"): "setMasterGain の引数の誤り。呼ぶ側が読む例外",    ("ui.js", "入口の URL の形が違う: "): "boot が入口の URL を読めないときの例外。窓を作る側が読む",
     ("ui.js", "index.html に id が無い: "): "画面の部品の id の欠け。作った人が読む例外",
 }
 

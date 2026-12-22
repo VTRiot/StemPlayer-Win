@@ -2,7 +2,7 @@
 書きかけのファイルと ffmpeg を残さない。混ぜる計算そのものは stemcore/mixdown.py（芯）。
 
 - 入口は `pick`（保存の窓を出す）と `start`（書き出しを始める）。どちらも、動く前に必ず機能の口（`FeatureGate`）へ聞く。
-  閉じていれば (False, "locked")。ここ以外の場所で口に聞かない（入口の一覧は報告にある）
+  閉じていれば (False, "locked")。ここ以外の場所で口に聞かない
 - 錠の順: JobManager の `lock`（親）→ ここの `_lock`。逆はしない。どちらの錠の中でも、ファイルを調べない・保存の窓を待たない・混ぜない
   （ファイルの照会は錠の外で行い、登録の時に番号と保存先の選びが変わっていない事を見直す）。`snapshot()` は `_lock` だけ
 - 書き出しは親の中の 1 本の係（thread）で行う。ffmpeg は起こした直後に束（WinJob）へ入れる（親が消えれば ffmpeg も終わる）
@@ -28,11 +28,13 @@ from stemcore.i18n import t
 
 from .features import EXPORT, FeatureGate
 from .jobs import STATE_R, JobManager
+from .original import KIND_ORIGINAL
 from .winjob import WinJob
 
 # 入口が断る理由の名前（状態の返事・POST の返事の reason。画面と試験はこの名前で振り分ける）
 REASON_BAD_REQUEST = "bad_request"
 REASON_NO_RESULT = "no_result"
+REASON_NO_STEMS = "no_stems"
 REASON_JOB_MISMATCH = "job_mismatch"
 REASON_BUSY = "busy"
 REASON_NO_DESTINATION = "no_destination"
@@ -245,6 +247,8 @@ class ExportManager:
                 rec, why = self._bound_result(job)
                 if rec is None:
                     return False, why
+                if rec.kind == KIND_ORIGINAL:
+                    return False, REASON_NO_STEMS
                 if saver is None:
                     return False, REASON_NO_DESTINATION
                 self._picking = True
@@ -335,8 +339,11 @@ class ExportManager:
         return any(_is_under(dest, r) for r in roots)
 
     # ------------------------------------------------------------------ 入口 2: 書き出しを始める
-    def start(self, job: Any, fmt: Any, mix_obj: Any) -> tuple[bool, str | None]:  # noqa: ANN401
+    def start(self, job: Any, fmt: Any, mix_obj: Any, range_obj: Any = None) -> tuple[bool, str | None]:  # noqa: ANN401
         """選んだ保存先へ、いまの混ぜ方で書き出しを始める。戻り値 (受けたか, 断る理由)。受けたら係が走っている
+
+        range_obj: 書き出す範囲 {start, end, rate}（None なら全部。今と同じ）。形が悪ければ bad_request。曲の中に収まるか・最小の長さ以上かは、
+        係が 4 本を開いた後に見て、外れたら書きかけも作らずに失敗（理由の文は辞書の export.bad_range）にする。
         （係を起こせなかった時は、受けた上で、状態を失敗に確定する）。
 
         ファイルを調べる所（元の曲と同じか・管理するフォルダの中か）は、どの錠の外でも行い、登録（錠の中）で、
@@ -350,6 +357,12 @@ class ExportManager:
             spec = mixdown.parse_mix(mix_obj)
         except Exception:  # noqa: BLE001 - どんな値でも、例外を外へ出さず bad_request（MixError 以外も）
             return False, REASON_BAD_REQUEST
+        span = None
+        if range_obj is not None:
+            try:
+                span = mixdown.parse_range(range_obj)
+            except Exception:  # noqa: BLE001 - どんな値でも bad_request
+                return False, REASON_BAD_REQUEST
         with self._lock:
             if self._closing:
                 return False, REASON_NO_RESULT
@@ -360,6 +373,8 @@ class ExportManager:
         rec, why = self._bound_result(job)
         if rec is None:
             return False, why
+        if rec.kind == KIND_ORIGINAL:
+            return False, REASON_NO_STEMS
         if dest is None:
             return False, REASON_NO_DESTINATION
         if bound != job:
@@ -391,7 +406,7 @@ class ExportManager:
             out_dir = rec.out_dir
         self._log("export_start", job=job, format=fmt, name=dest.name)
         try:
-            run.thread = threading.Thread(target=self._worker, args=(run, out_dir, dest, fmt, spec), daemon=True,
+            run.thread = threading.Thread(target=self._worker, args=(run, out_dir, dest, fmt, spec, span), daemon=True,
                                           name="export")
             run.thread.start()
         except BaseException as e:  # 係を起こせない: running のまま固めず、失敗として状態を確定する
@@ -596,15 +611,17 @@ class ExportManager:
         finally:
             run.finished.set()
 
-    def _worker(self, run: _Run, out_dir: Path, dest: Path, fmt: str, spec: mixdown.MixSpec) -> None:
+    def _worker(self, run: _Run, out_dir: Path, dest: Path, fmt: str, spec: mixdown.MixSpec,
+                span: mixdown.RangeSpec | None = None) -> None:
         end, result, error = _END_FAILED, None, None
         try:
             try:
+                extra = {} if span is None else {"span": span}   # 範囲がある時だけ渡す（今の呼び方を保つ。差し替えた run が span を受けなくても壊れない）
                 outcome = self._run_fn(out_dir, dest, fmt, spec, cancel=run.cancel,
                                        on_progress=lambda d, n: self._on_progress(run, d, n),
                                        on_spawn=lambda p: self._on_spawn(run, p),
                                        on_leftover=lambda p: self._log("export_part_left", job=run.job, name=p.name),
-                                       overwrite_ok=run.overwrite_ok, popen=self._popen, config=self._cfg_arg)
+                                       overwrite_ok=run.overwrite_ok, popen=self._popen, config=self._cfg_arg, **extra)
                 # 名前を替えて出来た物は「出来た」（その後に来た合図は効かない）
                 end, result = _END_REPLACED, {"path": str(outcome.path), "clipped": bool(outcome.clipped)}
             except mixdown.ExportCancelled:

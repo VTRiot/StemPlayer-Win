@@ -813,7 +813,7 @@ test('辞書が無い・空・壊れた形のとき: 画面は動き、文の所
   assert.deepEqual(h.posts('api/load_report').map((r) => r.body), [{ job: 5, ok: false, message: 'screen.load_http' }]);
 });
 
-// ---------- 音量の曲線（M7 発注 012）。音の部品の模型へ渡った倍率を見る ----------
+// ---------- 音量の曲線。音の部品の模型へ渡った倍率を見る ----------
 // 乗数は config/default.toml の [web] gain_curve_power（pytest が STEMPLAYER_CORE_CFG で渡す）。
 // 期待値の 2 種類: (a) 受け入れ条件に書いてある固定の数（位置 0.8 → 0.64・0.5 → 0.25・0.25 → 0.0625・1.5 → 1.5 など。G 条件 1・3・乗数 1 の G 条件 2）は直に書く。
 // (b) それ以外の位置の倍率（G 条件 4・5・6 と場面の試験）は、位置の k 乗を、設定の乗数（または試験が渡した乗数）から計算する。
@@ -999,11 +999,11 @@ test('G 条件 4 場面 8: 全体のスライダー（100% 未満・100%・100% 
 // 場面の網羅: ui_core.js の中の `.setGain(` / `.setMasterGain(` の呼び出し（どの変数の呼び出しでも。ドットと括弧の前の空白は許す）の数が、
 // 上の場面の数と合っている。数える範囲: `//` から後ろの行末までを除いた本文の、`.名前(` の書き方。数えない物: 角括弧の書き方（x['setGain']）・
 // 分割代入や別の関数に包んだ呼び出し・`//` の前に文字列の中の `//` がある行。数えた数より増えたら、ここで落ちる合図で、場面の表（場面 1〜9）を見直す
-test('G 条件 4 渡す所の数: ui_core.js の `.setGain(` / `.setMasterGain(`（どの変数でも・空白可。角括弧・別の関数に包んだ呼び出しは数えない）は 6 か所（場面 1〜9 が全部見る）', () => {
+test('G 条件 4 渡す所の数: ui_core.js の `.setGain(` / `.setMasterGain(`（どの変数でも・空白可。角括弧・別の関数に包んだ呼び出しは数えない）は 8 か所（6 か所は場面 1〜9 が全部見る。P2-5 で足した 2 か所＝曲を開く時の復元・起動時の好みの復元は、test_core_memory.cjs が見る）', () => {
   const src = require('node:fs').readFileSync(process.env.STEMPLAYER_CORE_PATH
     || require('node:path').resolve(__dirname, '..', '..', 'app', 'web', 'ui_core.js'), 'utf8');
   const code = src.split('\n').map((l) => l.split('//')[0]).join('\n');
-  assert.equal((code.match(/\.\s*(setGain|setMasterGain)\s*\(/g) || []).length, 6);
+  assert.equal((code.match(/\.\s*(setGain|setMasterGain)\s*\(/g) || []).length, 8);
 });
 
 test('G 条件 5: 位置を決めてからミュートし、ボタンで解除すると、位置は変わらず、倍率は位置の曲線（4 パートとも）。ミュート中に動かす場面は G 条件 4 場面 3', async () => {
@@ -1917,4 +1917,474 @@ test('C2 19: 形式は、前に選んだ物を覚える（窓を閉じて開き�
   await h.poll(st('R', { job: 6, features: feat(true), export: exs() }));
   h.core.openExport();
   assert.equal(h.view().exportFormat, 'wav');
+});
+
+// ---------- 区間と繰り返し（P2-4 段 A3）----------
+// 区間の決まり（後から置いた方を受けてもう片方を消す・最小の長さ・曲を替えると消える）は、模型の部品の中の本物の Transport が持つ。
+// ここで見るのは、芯が getView() に出す値と、押せる・押せないの決まり。曲は 3 秒（fakeLoaded）・44100 Hz・最小の長さは 0.5 秒（22050 フレーム）
+const SR = 44100;
+const SONG_SEC = 3;
+const MINF = 22050;
+
+async function mainSong(job) { const h = await boot(); await h.goMain(job === undefined ? 5 : job, SR); return h; }
+async function nextSong(h, job, rate) { await h.poll(st('S')); await h.goMain(job, rate); }
+// 再生の状態を作る（芯の口を通す）
+function putState(h, state) {
+  if (state === 'playing') h.core.play();
+  else if (state === 'paused') { h.core.play(); h.core.pause(); }
+  assert.equal(h.view().transport, state);
+}
+const SEC_KEYS = ['sectionKind', 'sectionValid', 'sectionA', 'sectionB', 'sectionAPos', 'sectionBPos', 'canMarkA', 'canMarkB', 'canSectionClear'];
+function secOf(h) { const v = h.view(); const o = {}; SEC_KEYS.forEach((k) => { o[k] = v[k]; }); return o; }
+
+// 表（a-5）: 置き方の列 [位置（秒）, 'A'|'B'|'X'（消す）] → 期待。a・b は秒（無ければ null）、kind は sectionKind
+const SECTION_TABLE = [
+  { name: '印なし', ops: [], kind: 'none', a: null, b: null },
+  { name: 'A だけ', ops: [[1, 'A']], kind: 'a_only', a: 1, b: null },
+  { name: 'B だけ', ops: [[2, 'B']], kind: 'b_only', a: null, b: 2 },
+  { name: 'A の後に B（最小の長さより長い）', ops: [[1, 'A'], [2, 'B']], kind: 'valid', a: 1, b: 2 },
+  { name: 'B の後に A（A が B より後ろ。B が消える）', ops: [[1, 'B'], [2, 'A']], kind: 'a_only', a: 2, b: null },
+  { name: 'B の後に A（A が B より前。区間になる）', ops: [[2, 'B'], [1, 'A']], kind: 'valid', a: 1, b: 2 },
+  { name: 'A の後に B が A より前（A が消える）', ops: [[2, 'A'], [1, 'B']], kind: 'b_only', a: null, b: 1 },
+  { name: 'A の後に B が最小の長さより短い（A が消える）', ops: [[1, 'A'], [1.2, 'B']], kind: 'b_only', a: null, b: 1.2 },
+  { name: 'B の後に A が最小の長さより短い（B が消える）', ops: [[2, 'B'], [1.8, 'A']], kind: 'a_only', a: 1.8, b: null },
+  { name: '同じ位置に A と B（B が A を消す）', ops: [[1, 'A'], [1, 'B']], kind: 'b_only', a: null, b: 1 },
+  { name: 'ちょうど最小の長さ（有効）', ops: [[1, 'A'], [1.5, 'B']], kind: 'valid', a: 1, b: 1.5 },
+  { name: '最小の長さの 1 フレーム手前（無効。A が消える）', ops: [[1, 'A'], [(SR + MINF - 1) / SR, 'B']], kind: 'b_only', a: null, b: (SR + MINF - 1) / SR },
+  { name: '曲の頭と終わり（A = 0・B = 曲の長さ）', ops: [[0, 'A'], [SONG_SEC, 'B']], kind: 'valid', a: 0, b: SONG_SEC },
+  { name: '有効な区間の A を置き直す（まだ有効）', ops: [[1, 'A'], [2, 'B'], [1.2, 'A']], kind: 'valid', a: 1.2, b: 2 },
+  { name: '有効な区間の A を B の近くへ置き直す（B が消える）', ops: [[1, 'A'], [2, 'B'], [1.8, 'A']], kind: 'a_only', a: 1.8, b: null },
+  { name: '有効な区間を消す', ops: [[1, 'A'], [2, 'B'], [0, 'X']], kind: 'none', a: null, b: null },
+];
+const PLAY_STATES = ['stopped', 'playing', 'paused'];
+
+for (const row of SECTION_TABLE) {
+  for (const state of PLAY_STATES) {
+    test('[a-5][' + row.name + '][' + state + '] getView() の区間の項目が決まりどおり', async () => {
+      const h = await mainSong();
+      putState(h, state);
+      for (const [pos, op] of row.ops) {
+        h.core.seekSeconds(pos);
+        const done = op === 'A' ? h.core.markA() : op === 'B' ? h.core.markB() : h.core.clearSection();
+        assert.equal(done, true, '押せる時は受け付ける: ' + op);
+      }
+      const v = secOf(h);
+      assert.equal(v.sectionKind, row.kind);
+      assert.equal(v.sectionValid, row.kind === 'valid');
+      for (const [key, want] of [['sectionA', row.a], ['sectionB', row.b]]) {
+        if (want === null) assert.equal(v[key], null, key); else near(v[key], want, key);
+      }
+      for (const [key, want] of [['sectionAPos', row.a], ['sectionBPos', row.b]]) {
+        if (want === null) assert.equal(v[key], null, key); else near(v[key], want / SONG_SEC, key);
+      }
+      assert.equal(v.canMarkA, true); assert.equal(v.canMarkB, true);
+      assert.equal(v.canSectionClear, row.kind !== 'none', '印が 1 つでもあれば消せる・無ければ消せない');
+      // 書き出しが読む物（B2）: フレームと、数えたサンプルレートと、有効か
+      const span = h.view().sectionSpan;
+      assert.deepEqual(span, { startFrame: row.a === null ? null : Math.round(row.a * SR), endFrame: row.b === null ? null : Math.round(row.b * SR),
+                               sampleRate: SR, valid: row.kind === 'valid' });
+      // 音の側の合わせは部品の仕事（芯は繰り返しの好みを持つだけ）。繰り返しが切のままなら、効いていない
+      assert.equal(h.view().repeatActive, false);
+      assert.equal(h.view().transport, state, '区間を置いても、再生の状態は変わらない');
+    });
+  }
+}
+
+test('[a-5] 有効な区間と繰り返しの入: 繰り返しは音に効かない（repeatActive が偽）。区間が無効になると効く。入・切の値は変わらない', async () => {
+  const h = await mainSong();
+  h.core.setRepeat(true);
+  assert.deepEqual([h.view().repeat, h.view().repeatActive], [true, true], '区間が無い間は、繰り返しが効く');
+  h.core.seekSeconds(1); h.core.markA(); h.core.seekSeconds(2); h.core.markB();
+  assert.deepEqual([h.view().repeat, h.view().sectionValid, h.view().repeatActive], [true, true, false], '区間が有効な間は区間が優先');
+  h.core.clearSection();
+  assert.deepEqual([h.view().repeat, h.view().repeatActive], [true, true], '区間を消すと、繰り返しが効く。入のまま');
+});
+
+test('[a-5] 区間の持ち主は部品: 芯は写しを持たず、部品の今の印をその場で読む', async () => {
+  const h = await mainSong();
+  const m = h.mixers[0];
+  m.tp.setMarkA(SR, 0);
+  assert.equal(h.view().sectionKind, 'a_only');
+  near(h.view().sectionA, 1, 'A');
+  m.tp.setMarkB(2 * SR, 0);
+  assert.equal(h.view().sectionKind, 'valid');
+  m.tp.clearSection(0);
+  assert.equal(h.view().sectionKind, 'none');
+});
+
+test('[a-5] 部品が両方を持つのに有効でないと答えたら、kind は invalid（守り）。有効な物として扱わない', async () => {
+  const h = await mainSong();
+  const m = h.mixers[0];
+  m.sectionInfo = () => ({ a: SR, b: SR + 10, valid: false, repeat: false, minFrames: MINF });
+  const v = h.view();
+  assert.deepEqual([v.sectionKind, v.sectionValid, v.sectionSpan.valid], ['invalid', false, false]);
+  m.sectionInfo = () => { throw new Error('boom'); };
+  assert.equal(h.view().sectionKind, 'none', '読めない時は印なし');
+  assert.equal(h.warns.length > 0, true, '読めなかった事は知らせる');
+});
+
+test('[a-5] 最小の長さ（sectionMinSec）は部品の値を秒で出す', async () => {
+  const h = await mainSong();
+  near(h.view().sectionMinSec, MINF / SR, 'minSec');
+});
+
+test('[a-5] 部品が sectionInfo を持たない・形が悪い時は、印なし（投げない）', async () => {
+  const h = await mainSong();
+  const m = h.mixers[0];
+  for (const bad of [null, 5, { a: -1, b: 1.5, valid: true }, { a: 'x', b: null, valid: false }, { a: 10, b: 20, valid: 'yes' }]) {
+    m.sectionInfo = () => bad;
+    const v = h.view();
+    assert.equal(v.sectionValid, false, JSON.stringify(bad));
+    assert.ok(v.sectionKind === 'none' || v.sectionKind === 'invalid' || v.sectionKind === 'a_only' || v.sectionKind === 'b_only');
+  }
+  m.sectionInfo = undefined;
+  assert.deepEqual([h.view().sectionKind, h.view().sectionSpan], ['none', null]);
+});
+
+// ---- 知らせ ----
+test('[a-5][知らせ] 置く・消す・繰り返しの後に transport:section が届く。芯は知らせの先でミキサーを操作しない', async () => {
+  const h = await mainSong();
+  const m = h.mixers[0];
+  const seen = [];
+  h.core.subscribe((r) => { seen.push([r, m.calls.length]); });
+  const ops = [['markA', () => h.core.markA()], ['markB', () => { h.core.seekSeconds(2); return h.core.markB(); }],
+               ['setRepeat', () => h.core.setRepeat(true)], ['clearSection', () => h.core.clearSection()]];
+  for (const [name, fn] of ops) {
+    seen.length = 0;
+    const before = m.calls.length;
+    fn();
+    const after = m.calls.length;
+    const sections = seen.filter((x) => x[0] === 'transport:section');
+    assert.equal(sections.length, 1, name + ': 部品の知らせが 1 回（transport:section）');
+    // 知らせを受けた時点から、その後の呼び出しの増えが無い（受けた所で、芯が部品を呼び直していない）
+    assert.ok(seen.every((x) => x[1] <= after), name);
+    assert.equal(sections[0][1] - before <= (name === 'markB' ? 2 : 1), true, name + ': 知らせまでに部品へ出した命令は操作の 1 つだけ（markB は先のシークを含む）');
+    assert.equal(after - sections[0][1], 0, name + ': 知らせの後に、芯が部品を呼ばない');
+  }
+});
+
+test('[a-5][知らせ] 部品が無い間の繰り返しの入・切は、芯が repeat の知らせを出す（部品の知らせは無い）', async () => {
+  const h = await boot();
+  const seen = [];
+  h.core.subscribe((r) => seen.push(r));
+  h.core.setRepeat(true);
+  assert.deepEqual(seen, ['repeat']);
+  assert.equal(h.view().repeat, true);
+});
+
+// ---- a-6: 曲を替える・サンプルレートが違う曲 ----
+test('[a-6] 曲を替えると区間の項目が消え、繰り返しの入は残る（同じサンプルレート。部品は使い回す）', async () => {
+  const h = await mainSong();
+  h.core.setRepeat(true);
+  h.core.seekSeconds(1); h.core.markA(); h.core.seekSeconds(2); h.core.markB();
+  assert.equal(h.view().sectionKind, 'valid');
+  await h.poll(st('S'));
+  assert.equal(h.view().screen, 'select');
+  assert.deepEqual([h.view().sectionKind, h.view().sectionSpan, h.view().repeat], ['none', null, true], '曲を離れると印は無い。入は残る');
+  await h.goMain(6, SR);
+  assert.equal(h.mixers.length, 1, '同じサンプルレートは使い回す');
+  assert.deepEqual(secOf(h), { sectionKind: 'none', sectionValid: false, sectionA: null, sectionB: null, sectionAPos: null, sectionBPos: null,
+                               canMarkA: true, canMarkB: true, canSectionClear: false });
+  assert.equal(h.view().repeat, true);
+  assert.equal(h.mixers[0].sectionInfo().repeat, true, '部品の側も入のまま');
+});
+
+test('[a-6] サンプルレートが違う曲でミキサーを作り直しても、繰り返しの入が新しいミキサーへ渡る。印は消える', async () => {
+  const h = await mainSong();
+  h.core.setRepeat(true);
+  h.core.seekSeconds(1); h.core.markA();
+  await nextSong(h, 6, 48000);
+  assert.equal(h.mixers.length, 2);
+  assert.ok(h.mixers[0].calls.some((c) => c[0] === 'clear'));
+  assert.deepEqual(h.mixers[1].calls.filter((c) => c[0] === 'setRepeat'), [['setRepeat', true]], '新しい部品へ入が渡る');
+  assert.equal(h.mixers[1].sectionInfo().repeat, true);
+  assert.deepEqual([h.view().repeat, h.view().sectionKind], [true, 'none']);
+  // 新しい部品のサンプルレートで読む
+  h.core.seekSeconds(1); h.core.markA(); h.core.seekSeconds(2); h.core.markB();
+  assert.equal(h.view().sectionSpan.sampleRate, 48000);
+  assert.deepEqual([h.view().sectionSpan.startFrame, h.view().sectionSpan.endFrame], [48000, 96000]);
+});
+
+test('[a-6] 繰り返しが切のままなら、新しい部品へ何も渡さない（既存の呼び出しの列を増やさない）。切に戻した後も同じ', async () => {
+  const h = await mainSong();
+  h.core.setRepeat(true); h.core.setRepeat(false);
+  await nextSong(h, 6, 48000);
+  assert.deepEqual(h.mixers[1].calls.filter((c) => c[0] === 'setRepeat'), []);
+  assert.equal(h.view().repeat, false);
+});
+
+test('[a-6] 曲が無い間にも繰り返しは替えられ、曲を開いたら効く（部品が最初に作られる時に渡る）', async () => {
+  const h = await boot();
+  assert.equal(h.view().canRepeat, true);
+  assert.equal(h.core.setRepeat(true), true);
+  assert.equal(h.core.toggleRepeat(), false);
+  assert.equal(h.core.toggleRepeat(), true);
+  assert.equal(h.mixers.length, 0);
+  await h.goMain(5, SR);
+  assert.deepEqual(h.mixers[0].calls.filter((c) => c[0] === 'setRepeat'), [['setRepeat', true]]);
+  assert.equal(h.mixers[0].sectionInfo().repeat, true);
+  assert.equal(h.view().repeat, true);
+});
+
+test('[a-6] 通信が切れても・曲を離れても、繰り返しの入・切は残る。引数が真偽でなければ投げる', async () => {
+  const h = await mainSong();
+  h.core.setRepeat(true);
+  for (let i = 0; i < h.failLimit; i++) await h.timeoutOne();
+  assert.equal(h.view().screen, 'offline');
+  assert.deepEqual([h.view().repeat, h.view().canRepeat, h.view().sectionKind], [true, true, 'none']);
+  for (const bad of [1, 'on', null, undefined]) assert.throws(() => h.core.setRepeat(bad), TypeError);
+  assert.equal(h.view().repeat, true, '投げた時は値を変えない');
+});
+
+// ---- a-9: 押せる・押せない ----
+test('[a-9] 曲が無い・読み込み中・分離中など再生が押せない間は、置く・消すが押せず、部品も呼ばない', async () => {
+  const h = await boot();
+  const states = [null, st('A', { select_id: 0, name: null }), st('S'), st('B', { job: 1 }), st('C', { job: 1 }), st('D', { job: 1 })];
+  for (const s of states) {
+    if (s) await h.poll(s);
+    const v = h.view();
+    assert.deepEqual([v.canMarkA, v.canMarkB, v.canSectionClear], [false, false, false], s ? s.state : '接続前');
+    assert.deepEqual([h.core.markA(), h.core.markB(), h.core.clearSection()], [false, false, false], s ? s.state : '接続前');
+    assert.equal(v.canRepeat, true, '繰り返しの入・切は替えられる');
+  }
+  assert.equal(h.mixers.length, 0);
+});
+
+test('[a-9] 曲を持った後でメイン画面を出ると（選ぶ・待つ・通信切れ）、押せなくなり、部品へ何も出さない', async () => {
+  const h = await mainSong();
+  const m = h.mixers[0];
+  h.core.seekSeconds(1); h.core.markA();
+  const n = m.calls.length;
+  await h.poll(st('S', { select_id: 2 }));
+  const v = h.view();
+  assert.deepEqual([v.canMarkA, v.canMarkB, v.canSectionClear, v.sectionKind], [false, false, false, 'none']);
+  assert.deepEqual([h.core.markA(), h.core.markB(), h.core.clearSection()], [false, false, false]);
+  assert.deepEqual(m.calls.slice(n).filter((c) => /^(setMark|clearSection)/.test(c[0])), [], '押せない間は命令を出さない');
+});
+
+test('[a-9] メイン画面: 置く 2 つは押せる。消すは、印が 1 つも無い間は押せず、押しても部品を呼ばない', async () => {
+  const h = await mainSong();
+  const m = h.mixers[0];
+  assert.deepEqual([h.view().canMarkA, h.view().canMarkB, h.view().canSectionClear], [true, true, false]);
+  assert.equal(h.core.clearSection(), false);
+  assert.equal(m.calls.some((c) => c[0] === 'clearSection'), false);
+  h.core.seekSeconds(1); assert.equal(h.core.markA(), true);
+  assert.equal(h.view().canSectionClear, true);
+  assert.equal(h.core.clearSection(), true);
+  assert.deepEqual([h.view().canSectionClear, h.view().sectionKind], [false, 'none']);
+});
+
+test('[a-9] 部品が投げたら false を返し、知らせる（置く・消すとも）', async () => {
+  const h = await mainSong();
+  const m = h.mixers[0];
+  h.core.seekSeconds(1); h.core.markA();
+  m.setMarkA = () => { throw new Error('x'); };
+  m.setMarkB = () => { throw new Error('x'); };
+  m.clearSection = () => { throw new Error('x'); };
+  const w = h.warns.length;
+  assert.deepEqual([h.core.markA(), h.core.markB(), h.core.clearSection()], [false, false, false]);
+  assert.equal(h.warns.length - w, 3);
+});
+
+test('[a-9] メイン画面の外では sectionSpan は null（書き出しの窓は区間を読まない）', async () => {
+  const h = await boot();
+  assert.equal(h.view().sectionSpan, null);
+  await h.goMain(5, SR);
+  assert.notEqual(h.view().sectionSpan, null);
+  await h.poll(st('S', { select_id: 2 }));
+  assert.equal(h.view().sectionSpan, null);
+});
+
+test('[a-9] 通信が切れている間（音の入れ物は残る）は、印を描かず・押せない。つながれば同じ印が戻る', async () => {
+  const h = await mainSong();
+  h.core.seekSeconds(1); h.core.markA(); h.core.seekSeconds(2); h.core.markB();
+  for (let i = 0; i < h.failLimit; i++) await h.timeoutOne();
+  assert.equal(h.view().screen, 'offline');
+  const v = h.view();
+  assert.deepEqual([v.sectionKind, v.sectionSpan, v.sectionA, v.canMarkA, v.canMarkB, v.canSectionClear], ['none', null, null, false, false, false]);
+  assert.deepEqual([h.core.markA(), h.core.markB(), h.core.clearSection()], [false, false, false]);
+  await h.poll(st('R', { job: 5 }));
+  assert.equal(h.view().screen, 'main');
+  assert.deepEqual([h.view().sectionKind, h.view().sectionA, h.view().sectionB], ['valid', 1, 2]);
+});
+
+// ---------- 書き出しの窓: 区間だけを書き出す選び（P2-4 B2）----------
+async function exportSong() {
+  const h = await mainSong();
+  await h.poll(st('R', { job: 5, features: feat(true), export: exs({ job: 5, destination: DEST_MP3 }) }));
+  return h;
+}
+function putSection(h, a, b) { h.core.seekSeconds(a); assert.equal(h.core.markA(), true); h.core.seekSeconds(b); assert.equal(h.core.markB(), true); }
+const lastStartBody = (h) => h.posts('api/export_start').slice(-1)[0].body;
+async function startAndBody(h) {
+  const p = h.core.exportStart(); await h.settle();
+  const body = lastStartBody(h);
+  await h.replyPost('api/export_start', { accepted: true });
+  await p;
+  return body;
+}
+
+// 表: 窓（閉じる・開く）× 区間（印なし・A だけ・有効）。選びははじめ切。押せるのは「窓が開いている × 区間が有効」だけ。範囲の表示も同じ時だけ
+for (const win of ['閉じている', '開いている']) {
+  for (const [secName, ops, valid] of [['印なし', [], false], ['A だけ', [[1, 'A']], false], ['有効', [[1, 'A'], [2, 'B']], true]]) {
+    test('[b-5-1][窓 ' + win + '][区間 ' + secName + '] 選びの値・押せるか・範囲の表示', async () => {
+      const h = await exportSong();
+      for (const [pos, op] of ops) { h.core.seekSeconds(pos); op === 'A' ? h.core.markA() : h.core.markB(); }
+      if (win === '開いている') assert.equal(h.core.openExport(), true);
+      const v = h.view();
+      assert.equal(v.exportSection, false, 'はじめは切');
+      assert.equal(v.canExportSection, win === '開いている' && valid);
+      if (win === '開いている' && valid) { near(v.exportSectionRange.start, 1, 'start'); near(v.exportSectionRange.end, 2, 'end'); near(v.exportSectionRange.length, 1, 'length'); }
+      else assert.equal(v.exportSectionRange, null);
+      // 押せない時の入は受け付けず、切のまま
+      assert.equal(h.core.setExportSection(true), win === '開いている' && valid);
+      assert.equal(h.view().exportSection, win === '開いている' && valid);
+    });
+  }
+}
+
+test('[b-5-1] setExportSection は真偽以外を投げる', async () => {
+  const h = await exportSong(); h.core.openExport();
+  for (const bad of [1, 'true', null, undefined]) assert.throws(() => h.core.setExportSection(bad), TypeError);
+});
+
+test('[b-5-2] 選びが入で Export を押すと、範囲（整数 3 つ）が載る。切なら range の鍵が無い（今の形）', async () => {
+  const h = await exportSong(); h.core.openExport();
+  putSection(h, 1, 2);
+  const off = await startAndBody(h);
+  assert.deepEqual(off, { job: 5, format: 'mp3', mix: { gains: { vocals: 1, drums: 1, bass: 1, other: 1 },
+                                                         muted: { vocals: false, drums: false, bass: false, other: false }, master: 1 } });
+  assert.equal(Object.prototype.hasOwnProperty.call(off, 'range'), false);
+  await h.poll(st('R', { job: 5, features: feat(true), export: exs({ job: 5, destination: DEST_MP3, seq: 1, status: 'failed', error: 'x' }) }));
+  assert.equal(h.core.setExportSection(true), true);
+  const on = await startAndBody(h);
+  assert.deepEqual(on.range, { start: SR, end: 2 * SR, rate: SR });
+  assert.ok(Object.values(on.range).every(Number.isInteger));
+  assert.deepEqual(Object.keys(on.range).sort(), ['end', 'rate', 'start']);
+  assert.deepEqual(Object.keys(on).sort(), ['format', 'job', 'mix', 'range']);
+});
+
+test('[b-5-2] 窓を開いたまま区間を替えてから押すと、押した時点の区間が載る', async () => {
+  const h = await exportSong(); h.core.openExport();
+  putSection(h, 1, 2);
+  h.core.setExportSection(true);
+  h.core.seekSeconds(0.5); assert.equal(h.core.markA(), true);          // 有効なまま A を置き直す
+  h.core.seekSeconds(2.5); assert.equal(h.core.markB(), true);
+  assert.equal(h.view().exportSection, true, '有効なまま替えた時は入のまま');
+  near(h.view().exportSectionRange.length, 2, '表示も追う');
+  const body = await startAndBody(h);
+  assert.deepEqual(body.range, { start: Math.round(0.5 * SR), end: Math.round(2.5 * SR), rate: SR });
+});
+
+test('[b-5-2] 区間のレートは、部品が数えているレート（44100 以外の曲）', async () => {
+  const h = await boot(); await h.goMain(5, 48000);
+  await h.poll(st('R', { job: 5, features: feat(true), export: exs({ job: 5, destination: DEST_MP3 }) }));
+  h.core.openExport(); putSection(h, 1, 2); h.core.setExportSection(true);
+  const body = await startAndBody(h);
+  assert.deepEqual(body.range, { start: 48000, end: 96000, rate: 48000 });
+});
+
+// 表: 区間が有効でなくなる道 × 入。どれも切に戻り、その後に押すと range が載らない。区間が有効に戻っても入に戻らない
+for (const [name, brk] of [
+  ['消した', (h) => h.core.clearSection()],
+  ['A を B より後ろへ置き直した（B が消える）', (h) => { h.core.seekSeconds(2.5); h.core.markA(); }],
+  ['B を A より前へ置き直した（A が消える）', (h) => { h.core.seekSeconds(0.5); h.core.markB(); }],
+]) {
+  test('[b-5-3] 窓を開いている間に区間が有効でなくなる: ' + name, async () => {
+    const h = await exportSong(); h.core.openExport();
+    putSection(h, 1, 2); h.core.setExportSection(true);
+    const seen = [];
+    h.core.subscribe((r) => seen.push(r));
+    brk(h);
+    assert.ok(seen.includes('export'), '切に戻った事が、描き直しの知らせで分かる');
+    assert.equal(h.view().exportSection, false);
+    assert.equal(h.view().canExportSection, false);
+    // 区間が有効に戻っても、入に戻さない（使う人が選び直す）
+    putSection(h, 1, 2);
+    assert.equal(h.view().sectionValid, true);
+    assert.equal(h.view().exportSection, false, '有効に戻っても切のまま');
+    const body = await startAndBody(h);
+    assert.equal(Object.prototype.hasOwnProperty.call(body, 'range'), false);
+  });
+}
+
+test('[b-5-3] 区間が有効でなくなって有効に戻るまでの間に、描き直しも getView も無くても、入に戻らない（知らせのたびに確かめる）', async () => {
+  const h = await exportSong(); h.core.openExport();
+  putSection(h, 1, 2); h.core.setExportSection(true);
+  h.core.clearSection(); putSection(h, 1, 2);       // この間に getView を呼ばない
+  assert.equal(h.view().exportSection, false);
+});
+
+test('[b-5-3] 部品の知らせが無いまま区間が有効でなくなっても（getView で気付く）、有効に戻った時に入に戻らない', async () => {
+  const h = await exportSong(); h.core.openExport();
+  putSection(h, 1, 2); h.core.setExportSection(true);
+  const m = h.mixers[0];
+  const real = m.sectionInfo;
+  m.sectionInfo = () => ({ a: SR, b: 2 * SR, valid: false, repeat: false, minFrames: MINF });
+  assert.equal(h.view().exportSection, false);
+  m.sectionInfo = real;
+  assert.equal(h.view().sectionValid, true);
+  assert.equal(h.view().exportSection, false, '有効に戻っても切のまま');
+});
+
+test('[b-5-3] 窓を閉じて開き直すと切。曲が替わって窓が閉じても切。通信が切れても切', async () => {
+  const h = await exportSong(); h.core.openExport();
+  putSection(h, 1, 2); h.core.setExportSection(true);
+  assert.equal(h.core.closeExport(), true);
+  assert.equal(h.core.openExport(), true);
+  assert.equal(h.view().exportSection, false, '開き直すと切');
+  assert.equal(h.view().canExportSection, true, '区間は有効のまま、選べる');
+  h.core.setExportSection(true);
+  await nextSong(h, 6, SR);
+  await h.poll(st('R', { job: 6, features: feat(true), export: exs({ job: 6, destination: DEST_MP3 }) }));
+  h.core.openExport(); putSection(h, 1, 2);
+  assert.equal(h.view().exportSection, false, '前の曲の選びを引き継がない');
+});
+
+test('[b-5-3] 通信が切れると窓が閉じ、選びは切に戻る', async () => {
+  const h = await exportSong(); h.core.openExport();
+  putSection(h, 1, 2); h.core.setExportSection(true);
+  for (let i = 0; i < h.failLimit; i++) await h.timeoutOne();
+  assert.equal(h.view().exportDialog, false);
+  await h.poll(st('R', { job: 5, features: feat(true), export: exs({ job: 5, destination: DEST_MP3 }) }));
+  h.core.openExport();
+  assert.equal(h.view().exportSection, false);
+});
+
+// 表: 書き出しの状態（待ち・書き出し中・出来た・失敗）× 選び（入）。書き出し中だけ替えられない。それ以外は替えられる
+for (const [status, extra, can] of [
+  ['idle', {}, true],
+  ['running', { seq: 1, status: 'running', progress: 0.3 }, false],
+  ['done', { seq: 1, status: 'done', progress: 1, result: { path: 'C:\\out\\a.mp3', clipped: false } }, true],
+  ['failed', { seq: 1, status: 'failed', error: 'x' }, true],
+]) {
+  test('[b-5-1][書き出しの状態 ' + status + '] 選びが入のまま状態が変わる: 値は保たれ、替えられるかは状態で決まる', async () => {
+    const h = await exportSong(); h.core.openExport();
+    putSection(h, 1, 2); h.core.setExportSection(true);
+    await h.poll(st('R', { job: 5, features: feat(true), export: exs(Object.assign({ job: 5, destination: DEST_MP3 }, extra)) }));
+    assert.equal(h.view().exportSection, true);
+    assert.equal(h.view().canExportSection, can);
+    assert.equal(h.core.setExportSection(false), can ? false : true, '押せない状態では変わらない');
+  });
+}
+
+test('[b-5-1] 保存先を選ぶ・始めの返事待ちの間は、選びを替えられない', async () => {
+  const h = await exportSong(); h.core.openExport();
+  putSection(h, 1, 2);
+  const p = h.core.exportStart(); await h.settle();
+  assert.equal(h.view().exportStarting, true);
+  assert.equal(h.view().canExportSection, false);
+  await h.replyPost('api/export_start', { accepted: true }); await p;
+});
+
+test('[b-5-2] 区間の選びは、断られた時の文（bad_request）や形式の選びを変えない', async () => {
+  const h = await exportSong(); h.core.openExport();
+  putSection(h, 1, 2); h.core.setExportSection(true);
+  h.core.setExportFormat('wav'); assert.equal(h.view().exportSection, true, '形式を替えても選びは残る');
+  h.core.setExportFormat('mp3');
+  const p = h.core.exportStart(); await h.settle();
+  await h.replyPost('api/export_start', { accepted: false, reason: 'bad_request' });
+  assert.deepEqual(await p, { accepted: false, reason: 'bad_request', sent: true });
+  assert.equal(h.view().exportNote, 'bad_request');
+  assert.equal(h.view().exportSection, true, '断られても選びはそのまま');
 });

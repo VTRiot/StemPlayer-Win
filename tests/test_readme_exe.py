@@ -20,7 +20,7 @@
   窓の台本（_work/m7swap/check_m7swap_through.py）が見る。ここは名前・番号・語の突き合わせだけ
 - 名前以外の文の意味: 相対のパスを起こした所から解く・次の置き場の順（LOCALAPPDATA → ユーザーのフォルダ）・「動いているとみなす」条件・
   `--open` が実際に引数として登録されている事（app/main.py に `"--open"` の文字がある事だけ）・launcher が実際に書く先（README の文は、実物を読んで書いた。試験は見ない）
-- `dist\\StemPlayer\\StemPlayer.exe` が実際に在る事（exe は作った後にだけ在る。作る確かめは報告書の条件 1）
+- `dist\\StemPlayer\\StemPlayer.exe` が実際に在る事（exe は作った後にだけ在る。作って確かめる）
 - 作る命令が実際に通る事・初回と 2 回目の秒・約 408 MB・2287 ファイルの値（実測の目安。変わる）
 - 手順の文章の意味・exe の絵・窓が出る事
 窓も PyInstaller も回さない。
@@ -48,7 +48,7 @@ SWAP_NOT_BACK = ("再生の位置", "再生中か", "パートごとの音量と
 
 # 実物と突き合わせない名前。1 行ごとに理由
 NOT_CHECKED = {
-    "_internal\\": "PyInstaller が exe の隣に作る束のフォルダの名前。作った後にだけ在る（作る確かめは報告書の条件 1）",
+    "_internal\\": "PyInstaller が exe の隣に作る束のフォルダの名前。作った後にだけ在る（作って確かめる）",
 }
 
 
@@ -89,6 +89,7 @@ def test_readme_exe_section_names_exist_in_the_real_files():
     exe_folder = str(PureWindowsPath(exe_path).parent) + "\\"
     logs_dir = win(cfg["separate"]["logs_dir"]) + "\\"
     stems_dir = win(cfg["app"]["stems_dir"]) + "\\"
+    cache_dir = win(cfg["app"]["cache_dir"]) + "\\"
     ignore = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
     requirements = (REPO / "requirements.txt").read_text(encoding="utf-8").splitlines()
     app_main = (REPO / "app" / "main.py").read_text(encoding="utf-8")
@@ -105,6 +106,7 @@ def test_readme_exe_section_names_exist_in_the_real_files():
         stemplayer_exe.ENV_DATA_ROOT: stemplayer_exe.ENV_DATA_ROOT == config.ENV_DATA_ROOT,
         logs_dir: logs_dir == "_work\\logs\\",
         stems_dir: stems_dir == "_work\\stems\\",
+        cache_dir: cache_dir == "_work\\stems_cache\\",
         cfg["app"]["log_file"]: True,
         cfg["icon"]["launch_log"]: True,
         stemplayer_exe.STARTUP_ERROR_NAME: True,

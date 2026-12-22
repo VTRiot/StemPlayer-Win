@@ -10,9 +10,10 @@ const PARTS = ['vocals', 'drums', 'bass', 'other'];
 const SECTIONS = ['screen-connecting', 'screen-select', 'screen-wait', 'screen-main', 'screen-message'];
 const prog = (o) => Object.assign({ bar: 0.62, text: '4 パートに分離中', elapsed_text: '経過 1 分 0 秒', remaining_text: '残り 約 1 分 40 秒', elapsed_sec: 60, remaining_sec: 100 }, o || {});
 
-test('U1 index.html は 4 本の部品を loader → mixer → ui_core → ui の順で読む', () => {
+// M2b-2: 伸縮の部品（SignalsmithStretch.js）を mixer.js の前に読む（mixer.js は大域の部品を見つけて速さを使えるようにする）
+test('U1 index.html は 5 本の部品を loader → SignalsmithStretch → mixer → ui_core → ui の順で読む', () => {
   const srcs = Array.from(HTML.matchAll(/<script\s+src="([^"]+)"/g)).map((m) => m[1]);
-  assert.deepEqual(srcs, ['loader.js', 'mixer.js', 'ui_core.js', 'ui.js']);
+  assert.deepEqual(srcs, ['loader.js', 'SignalsmithStretch.js', 'mixer.js', 'ui_core.js', 'ui.js']);
   for (const s of srcs) assert.ok(fs.existsSync(path.join(WEB, s)), s + ' が無い');
   assert.ok(/<link\s+rel="stylesheet"\s+href="style\.css"/.test(HTML));
 });
@@ -545,7 +546,7 @@ test('M7-dict r2 boot(): 辞書の埋め込みを 1 回だけ読み、同じ中�
   }
 });
 
-// ---------- 音量の曲線（M7 発注 012 r2 [1][3]）----------
+// ---------- 音量の曲線----------
 // 製品の入口 Ui.boot() を通す（bootUiProduct。Ui.boot は StemCore.create に config を渡さない＝芯の既定の乗数が効く）。
 // スライダーの値・% の表示・音の部品の模型へ渡った倍率の 3 つを、DOM の操作から見る。
 // 期待値: 受け入れ条件に書いてある固定の数（位置 0.5 → 0.25）は直に書く。それ以外の位置の倍率は、設定の乗数（pytest が config/default.toml から渡す）から
@@ -1069,5 +1070,547 @@ test('D-4 待ち画面: 割合がまだ 0 の間（用意している間・最�
     await h.poll(cs.st('B', { job: 1, progress: prog({ bar: 1 }) }));
     assert.equal(e['wait-bar-fill'].style.width, '100%');
     assert.equal(e['wait-bar'].getAttribute('data-indeterminate'), 'false');
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+// ---------- 再生の速さのつまみ（P2-3 U1）。芯と画面は本物、配信口と音の部品は模型 ----------
+// 音の部品の模型に、速さの口（speedInfo・setSpeed・知らせ）を足す。用意が済む・失敗するのは試験が決める（finish・fail）。
+// 部品の側の動き（用意・切り替え・故障）は test_mixer_*.cjs が見る。ここは「部品の返す物 → 画面に出る値」を、描いた要素の値で見る
+function withSpeed(m) {
+  const s = { rate: 1, wanted: 1, prep: 'idle', canRetry: false, sets: [] };
+  m.sp = s;
+  const note = (r) => { if (m.opts && m.opts.onSpeedChange) m.opts.onSpeedChange(r, m.speedInfo()); };
+  m.speedInfo = () => ({ rate: s.rate, wanted: s.wanted, prep: s.prep, canRetry: s.canRetry });
+  m.setSpeed = (r) => {
+    s.sets.push(r);
+    if (s.prep === 'unavailable' && !s.canRetry) return 'unavailable';
+    s.wanted = r;
+    if (r === s.rate && s.prep !== 'preparing') return 'applied';
+    if (s.prep === 'idle' || (s.prep === 'unavailable' && s.canRetry)) { s.prep = 'preparing'; s.canRetry = false; note('preparing'); return 'pending'; }
+    if (s.prep === 'preparing') return 'pending';
+    s.rate = r; note('changed'); return 'applied';
+  };
+  m.finish = () => { s.prep = 'ready'; s.rate = s.wanted; note('ready'); };
+  m.fail = (canRetry) => { s.prep = 'unavailable'; s.canRetry = canRetry; s.wanted = s.rate; note('failed'); };
+  const back = () => { s.rate = 1; s.wanted = 1; s.prep = 'idle'; s.canRetry = false; };
+  const setSource = m.setSource.bind(m); m.setSource = (l) => { back(); setSource(l); };
+  const clear = m.clear.bind(m); m.clear = () => { back(); clear(); };
+}
+async function speedMain(extra) {
+  const h = await bootUi(Object.assign({ onMixerMade: (m) => withSpeed(m) }, extra || {}));
+  await h.goMain(1);
+  const e = h.els;
+  e.speed.style.props = {};
+  e.speed.style.setProperty = (k, v) => { e.speed.style.props[k] = v; };
+  h.ui.render();   // setProperty を付けた後に描き直して、帯の位置の記録を取る
+  return h;
+}
+const SPEED_IDLE = { slider: '100', label: '100%', note: '', off: 'false' };
+
+test('U1-1 つまみの置き場と部品: メイン画面の中・全体の音量の後・再生の帯の前。幅 50〜150・刻み 5・既定 100 は index.html の属性（設定と突き合わせるのは test_web_parts.py）', () => {
+  const a = HTML.indexOf('id="screen-main"');
+  const master = HTML.indexOf('class="master"');
+  const speed = HTML.indexOf('class="speed"');
+  const foot = HTML.indexOf('<footer class="transport"');
+  const dlg = HTML.indexOf('id="export-dialog"');
+  assert.ok(a >= 0 && a < master && master < speed && speed < foot && foot < dlg, 'メイン画面の中・全体の音量と再生の帯の間');
+  const els = parseHtml(HTML);
+  Object.values(Ui.SPEED_IDS).forEach((i) => assert.ok(els[i], i + ' が index.html に無い'));
+  const sl = els.speed;
+  assert.equal(sl.attrs.type, 'range');
+  assert.deepEqual([sl.min, sl.max, sl.step, sl.value], ['50', '150', '5', '100']);
+  assert.equal(sl.disabled, true, 'メイン画面になるまで押せない');
+  assert.equal(els['speed-reset'].tag, 'button');
+  assert.equal(els['speed-reset'].disabled, true);
+  assert.equal(els['speed-note'].getAttribute('aria-live'), 'polite');
+  // 芯の範囲の数は、つまみと同じ
+  assert.deepEqual([cs.Core.SPEED.min * 100, cs.Core.SPEED.max * 100, Math.round(cs.Core.SPEED.step * 100)], [50, 150, 5]);
+});
+
+test('U1-2 メイン画面になった直後（まだ）: つまみは押せて 100%・戻すは押せず・一言は空・橙の印なし。帯の位置は 0.5', async () => {
+  const h = await speedMain();
+  try {
+    const e = h.els; const v = h.view();
+    assert.equal(e.speed.disabled, false);
+    assert.equal(e.speed.value, SPEED_IDLE.slider);
+    assert.equal(e['speed-label'].textContent, SPEED_IDLE.label);
+    assert.equal(e['speed-note'].textContent, SPEED_IDLE.note);
+    assert.equal(e.speed.getAttribute('data-off-unity'), SPEED_IDLE.off);
+    assert.equal(e['speed-reset'].disabled, true);
+    const btn = /<button id="speed-reset"[^>]*>([^<]*)<\/button>/.exec(HTML);   // 配信口が出した本文のボタンの字（模型の要素は本文を持たない）
+    assert.ok(btn && btn[1] === T('page.speed_reset'), 'ボタンの字は辞書の文');
+    assert.ok(btn[0].includes('aria-label="' + T('page.speed_reset_aria') + '"'), '読み上げ用の名前は辞書の文');
+    assert.equal(e.speed.style.props['--fill'], '0.5');
+    assert.equal(e.speed.style.props['--unity'], '0.5');
+    assert.deepEqual([v.speed, v.speedRate, v.speedPrep, v.speedCanRetry, v.canSpeed, v.canSpeedReset], [1, 1, 'idle', false, true, false]);
+    assert.equal(h.mixers[0].sp.sets.length, 0, '触らない間は部品へ何も呼ばない');
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('U1-3 つまみを動かす（まだ → 準備中 → 使える）: 値は選んだ値のまま・% の表示・橙の印・準備中の一言。準備が済むと一言が消え、鳴る速さが選んだ速さになる', async () => {
+  const h = await speedMain();
+  try {
+    const e = h.els; const mx = h.mixers[0];
+    slide(e, 'speed', 75);
+    assert.deepEqual(mx.sp.sets, [0.75]);
+    assert.equal(e.speed.value, '75', '準備中でも選んだ値のまま');
+    assert.equal(e['speed-label'].textContent, '75%');
+    assert.equal(e['speed-note'].textContent, T('page.speed_preparing'));
+    assert.equal(e.speed.getAttribute('data-off-unity'), 'true');
+    assert.equal(e.speed.style.props['--fill'], '0.25');
+    assert.equal(e.speed.disabled, false, '準備中もつまみは動かせる');
+    assert.equal(e['speed-reset'].disabled, false);
+    assert.deepEqual([h.view().speed, h.view().speedRate, h.view().speedPrep], [0.75, 1, 'preparing']);
+    // 準備の間にもう一度動かす: 最後の値が残る
+    slide(e, 'speed', 125);
+    assert.equal(e.speed.value, '125');
+    assert.equal(e['speed-label'].textContent, '125%');
+    assert.equal(e['speed-note'].textContent, T('page.speed_preparing'));
+    mx.finish();
+    assert.equal(e['speed-note'].textContent, '', '済んだら一言は消える');
+    assert.equal(e.speed.value, '125');
+    assert.deepEqual([h.view().speed, h.view().speedRate, h.view().speedPrep], [1.25, 1.25, 'ready']);
+    assert.equal(e.speed.disabled, false);
+    // 使える間は、動かすたびに切り替わる
+    slide(e, 'speed', 50);
+    assert.equal(e.speed.value, '50');
+    assert.equal(e['speed-label'].textContent, '50%');
+    assert.equal(e.speed.style.props['--fill'], '0');
+    assert.equal(h.view().speedRate, 0.5);
+    slide(e, 'speed', 150);
+    assert.equal(e.speed.style.props['--fill'], '1');
+    assert.equal(h.view().speedRate, 1.5);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('U1-4 100% に戻すボタン: 準備中でも使える状態でも 1 回で 100% に。戻した後は押せず・橙は消える。100% のままなら押せない', async () => {
+  const h = await speedMain();
+  try {
+    const e = h.els; const mx = h.mixers[0];
+    slide(e, 'speed', 60);
+    assert.equal(e['speed-reset'].click(), true);
+    assert.deepEqual(mx.sp.sets, [0.6, 1]);
+    assert.equal(e.speed.value, '100');
+    assert.equal(e['speed-label'].textContent, '100%');
+    assert.equal(e.speed.getAttribute('data-off-unity'), 'false');
+    assert.equal(e['speed-reset'].disabled, true);
+    assert.equal(e['speed-reset'].click(), false, '押せない時は何も送らない');
+    assert.equal(mx.sp.sets.length, 2);
+    mx.finish();
+    slide(e, 'speed', 130);
+    assert.equal(h.view().speedRate, 1.3);
+    assert.equal(e['speed-reset'].click(), true);
+    assert.equal(h.view().speedRate, 1);
+    assert.equal(e.speed.value, '100');
+    assert.equal(e['speed-reset'].disabled, true);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('U1-5 準備の失敗: やり直しが残る間は一言が案内でつまみは押せる（値は 100% に戻る）。もう一度動かして 2 回目も失敗すると、つまみも戻すも押せず「使えません」', async () => {
+  const h = await speedMain();
+  try {
+    const e = h.els; const mx = h.mixers[0];
+    slide(e, 'speed', 80);
+    mx.fail(true);
+    assert.equal(e['speed-note'].textContent, T('page.speed_retry'));
+    assert.equal(e.speed.disabled, false);
+    assert.equal(e.speed.value, '100', '選んだ速さは使えなかったので 100% のまま');
+    assert.equal(e['speed-label'].textContent, '100%');
+    assert.equal(e['speed-reset'].disabled, true);
+    assert.deepEqual([h.view().speedPrep, h.view().speedCanRetry, h.view().canSpeed], ['unavailable', true, true]);
+    slide(e, 'speed', 80);
+    assert.equal(e['speed-note'].textContent, T('page.speed_preparing'));
+    assert.equal(e.speed.value, '80');
+    mx.fail(false);
+    assert.equal(e['speed-note'].textContent, T('page.speed_unavailable'));
+    assert.equal(e.speed.disabled, true);
+    assert.equal(e['speed-reset'].disabled, true);
+    assert.equal(e.speed.value, '100');
+    assert.equal(e['speed-label'].textContent, '100%');
+    // 使えない間は、芯が部品へ渡さない
+    const n = mx.sp.sets.length;
+    assert.equal(h.core.setSpeed(0.7), false);
+    assert.equal(mx.sp.sets.length, n);
+    assert.equal(e['speed-reset'].click(), false);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('U1-6 使えない機械（速さの口が無い部品・口はあるが使えないと答える部品）: つまみは押せず、理由が一言で出る。100% のまま', async () => {
+  for (const make of [null, (m) => withSpeed(m)]) {
+    const h = await bootUi(make ? { onMixerMade: make } : {});
+    try {
+      await h.goMain(1);
+      if (make) h.mixers[0].fail(false);   // 口はあるが、使えないと答える
+      const e = h.els;
+      assert.equal(e.speed.disabled, true);
+      assert.equal(e['speed-reset'].disabled, true);
+      assert.equal(e['speed-note'].textContent, T('page.speed_unavailable'));
+      assert.equal(e.speed.value, '100');
+      assert.equal(e['speed-label'].textContent, '100%');
+      assert.equal(h.core.setSpeed(0.7), false);
+      assert.equal(h.view().canSpeed, false);
+    } finally { h.ui.destroy(); h.core.dispose(); }
+  }
+});
+
+test('U1-7 曲を替える: つまみは 100%・一言は消え・戻すは押せず、状態は「まだ」（部品の側が戻り、画面は読み直す）。次の曲でもう一度動かせる', async () => {
+  const h = await speedMain();
+  try {
+    const e = h.els; const mx = h.mixers[0];
+    slide(e, 'speed', 70); mx.finish();
+    assert.equal(h.view().speedRate, 0.7);
+    await h.poll(cs.st('S', { select_id: 2, name: 'b' }));
+    await h.goMain(2);
+    assert.equal(h.mixers.length, 1, '同じ部品を使い回す（レートが同じ）');
+    assert.equal(e.speed.value, '100');
+    assert.equal(e['speed-label'].textContent, '100%');
+    assert.equal(e['speed-note'].textContent, '');
+    assert.equal(e['speed-reset'].disabled, true);
+    assert.equal(e.speed.getAttribute('data-off-unity'), 'false');
+    assert.deepEqual([h.view().speed, h.view().speedRate, h.view().speedPrep], [1, 1, 'idle']);
+    slide(e, 'speed', 90);
+    assert.equal(e['speed-note'].textContent, T('page.speed_preparing'));
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('U1-8 メイン画面の外（選ぶ・待つ）: 速さは出さない（view の値は「まだ」・押せない・部品へ渡さない）。つまみはメイン画面の部分にしか無い', async () => {
+  const h = await speedMain();
+  try {
+    const mx = h.mixers[0];
+    slide(h.els, 'speed', 70);
+    await h.poll(cs.st('S', { select_id: 2, name: 'b' }));
+    assert.deepEqual(h.visible(), ['screen-select']);
+    const v = h.view();
+    assert.deepEqual([v.screen, v.speedPrep, v.canSpeed, v.canSpeedReset, v.speed], ['select', 'idle', false, false, 1]);
+    const n = mx.sp.sets.length;
+    assert.equal(h.core.setSpeed(0.7), false);
+    assert.equal(mx.sp.sets.length, n);
+    await h.poll(cs.st('B', { job: 2, progress: prog() }));
+    assert.deepEqual(h.visible(), ['screen-wait']);
+    assert.equal(h.view().canSpeed, false);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('U1-9 再生・一時停止・シーク・書き出しを開く/始める: 速さの表示は変わらず、書き出しへ送る混ぜ方に速さは入らない', async () => {
+  const h = await bootUi({ onMixerMade: (m) => withSpeed(m) });
+  try {
+    await h.goMain(5);
+    await h.poll(RS(5));
+    const e = h.els; const mx = h.mixers[0];
+    slide(e, 'speed', 75);
+    const snap = () => JSON.stringify([e.speed.value, e['speed-label'].textContent, e['speed-note'].textContent, e['speed-reset'].disabled, e.speed.disabled]);
+    const before = snap();
+    e['btn-play'].click(); h.core.seekSeconds(1); e['btn-play'].click();
+    assert.equal(snap(), before);
+    assert.equal(mx.sp.sets.length, 1, '再生・一時停止・シークは部品の速さを触らない');
+    e['btn-export'].click();
+    assert.deepEqual(Object.keys(h.view().exportMix).sort(), ['gains', 'master', 'muted']);
+    assert.equal(snap(), before);
+    assert.equal(e['export-pick'].click(), true); await h.settle();
+    await h.replyPost('api/export_pick', { accepted: true });
+    await h.poll(RS(5, { export: cs.exs({ job: 5, destination: DEST }) }));
+    assert.equal(e['export-start'].click(), true); await h.settle();
+    const body = exportPosts(h).slice(-1)[0].body;
+    assert.deepEqual(Object.keys(body).sort(), ['format', 'job', 'mix']);
+    assert.deepEqual(Object.keys(body.mix).sort(), ['gains', 'master', 'muted']);
+    assert.equal(snap(), before);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('U1-10 辞書: 速さの文は英語・日本語の両方に在り、画面が引く鍵と同じ（読み上げ用の名前も）', () => {
+  ['page.speed_name', 'page.speed_slider', 'page.speed_reset', 'page.speed_reset_aria', 'page.speed_preparing',
+    'page.speed_unavailable', 'page.speed_retry'].forEach((k) => T(k));
+  const src = fs.readFileSync(path.join(WEB, 'ui.js'), 'utf8');
+  ['page.speed_preparing', 'page.speed_unavailable', 'page.speed_retry'].forEach((k) => assert.ok(src.includes("'" + k + "'"), k));
+  ['page.speed_name', 'page.speed_slider', 'page.speed_reset_aria'].forEach((k) => assert.ok(HTML.includes(k) || HTML.includes(CATALOG[k]), k));
+});
+
+// ---------- 区間（A・B）の印と、繰り返しのスイッチ（P2-4 A4）。芯と画面は本物、配信口と音の部品は模型（区間の決まりは本物の Transport） ----------
+const SEC_TEXT_KEYS = ['page.section_flag_a', 'page.section_flag_b', 'page.section_group', 'page.section_mark_a', 'page.section_mark_a_aria',
+  'page.section_mark_b', 'page.section_mark_b_aria', 'page.section_clear', 'page.section_clear_aria', 'page.section_need_b', 'page.section_need_a',
+  'page.section_too_short', 'page.section_playing', 'page.repeat_off', 'page.repeat_all', 'page.repeat_one',
+  'page.repeat_shuffle', 'page.repeat_aria', 'page.repeat_overridden'];
+const pctNum = (s) => { assert.ok(typeof s === 'string' && /%$/.test(s), '% の字: ' + s); return parseFloat(s); };
+const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, msg + ': ' + a + ' vs ' + b);
+async function secMain() {
+  const h = await bootUi();
+  await h.goMain(1);   // 曲の長さは 3 秒（fakeLoaded）
+  return h;
+}
+const secCalls = (h, name) => h.mixers[0].calls.filter((c) => c[0] === name).length;
+
+test('A4-1 置き場と部品: 印の層はバーの後・同じ行の中。置くボタン 3 つは再生ボタンの前の行。繰り返しは再生ボタンの隣。それぞれ 1 つのまとまり（要素とクラス）', () => {
+  const els = parseHtml(HTML);
+  [].concat(Object.values(Ui.SPAN_IDS), Object.values(Ui.REPEAT_IDS)).forEach((i) => assert.ok(els[i], i + ' が index.html に無い'));
+  const seek = HTML.indexOf('id="seek"');
+  const marks = HTML.indexOf('id="section-marks"');
+  const timeDur = HTML.indexOf('id="time-dur"');
+  const row = HTML.indexOf('id="section-row"');
+  const play = HTML.indexOf('id="btn-play"');
+  const repeat = HTML.indexOf('class="repeat"');
+  const foot = HTML.indexOf('<footer class="transport"');
+  const dlg = HTML.indexOf('id="export-dialog"');
+  assert.ok(foot < seek && seek < marks && marks < timeDur && timeDur < row && row < play && play < repeat && repeat < dlg, '並び: バー → 印の層 → 置くボタンの行 → 再生 → 繰り返し');
+  assert.equal(els['section-marks'].getAttribute('aria-hidden'), 'true', '印の層は飾り（読み上げない）');
+  ['section-mark-a', 'section-mark-b', 'section-clear', 'repeat-toggle'].forEach((i) => {
+    assert.equal(els[i].tag, 'button', i);
+    assert.equal(els[i].disabled, true, i + ' は、メイン画面になるまで押せない');
+  });
+  // P2-6b 段 4b で、入・切のスイッチから、押すたびに 4 状態を回るボタンに替えた
+  assert.equal(els['repeat-toggle'].getAttribute('role'), null);
+  assert.equal(els['repeat-toggle'].getAttribute('aria-checked'), null);
+  assert.equal(els['repeat-toggle'].getAttribute('data-mode'), 'off');
+  assert.equal(els['section-note'].getAttribute('aria-live'), 'polite');
+  assert.equal(els['repeat-note'].getAttribute('aria-live'), 'polite');
+  assert.equal(els['section-row'].getAttribute('role'), 'group');
+});
+
+test('A4-2 辞書: 区間と繰り返しの文は英語・日本語の両方に同じ鍵で在り（辞書の試験）、画面か index.html が引く。ボタンの字と読み上げ用の名前は辞書の文', () => {
+  SEC_TEXT_KEYS.forEach((k) => T(k));
+  const src = fs.readFileSync(path.join(WEB, 'ui.js'), 'utf8');
+  ['page.section_need_b', 'page.section_need_a', 'page.section_too_short', 'page.section_playing', 'page.repeat_overridden']
+    .forEach((k) => assert.ok(src.includes("'" + k + "'"), k + ' を ui.js が引く'));
+  const btn = (id) => new RegExp('<button id="' + id + '"[^>]*>([^<]*)</button>').exec(HTML);   // 配信口が出した本文のボタンの字
+  const mark = (id, textKey, ariaKey) => { const m = btn(id); assert.ok(m, id); assert.equal(m[1], T(textKey), id + ' の字'); assert.ok(m[0].includes('aria-label="' + T(ariaKey) + '"'), id + ' の読み上げ用の名前'); };
+  mark('section-mark-a', 'page.section_mark_a', 'page.section_mark_a_aria');
+  mark('section-mark-b', 'page.section_mark_b', 'page.section_mark_b_aria');
+  mark('section-clear', 'page.section_clear', 'page.section_clear_aria');
+  assert.ok(new RegExp('class="repeat-name"[^>]*>' + T('page.repeat_off') + '</span>').test(HTML), '繰り返しの字は辞書の文');
+  assert.ok(HTML.includes('aria-label="' + T('page.section_group') + '"'));
+  assert.ok(new RegExp('id="section-flag-a"[^>]*>' + T('page.section_flag_a') + '</span>').test(HTML));
+  assert.ok(new RegExp('id="section-flag-b"[^>]*>' + T('page.section_flag_b') + '</span>').test(HTML));
+  assert.ok(T('page.section_too_short').includes('{sec}'), '最小の長さは差し込む');
+});
+
+test('A4-3 印が無い時は何も出ない: 札・帯は隠れ、置くボタンは押せて（曲がある）、消すは押せない。一言は空。繰り返しは切で押せる', async () => {
+  const h = await secMain();
+  try {
+    const e = h.els; const v = h.view();
+    assert.deepEqual([v.sectionKind, v.canMarkA, v.canMarkB, v.canSectionClear], ['none', true, true, false]);
+    ['section-flag-a', 'section-flag-b', 'section-band'].forEach((i) => assert.equal(e[i].hidden, true, i));
+    assert.equal(e['section-marks'].getAttribute('data-kind'), 'none');
+    assert.deepEqual([e['section-mark-a'].disabled, e['section-mark-b'].disabled, e['section-clear'].disabled], [false, false, true]);
+    assert.equal(e['section-note'].textContent, '');
+    assert.equal(e['repeat-toggle'].disabled, false);
+    assert.equal(e['repeat-toggle'].getAttribute('data-mode'), 'off');
+    assert.equal(e['repeat-toggle'].getAttribute('data-on'), 'false');
+    assert.equal(e['repeat-note'].textContent, '');
+    assert.equal(e['section-clear'].click(), false, '押せない時は芯の口を呼ばない');
+    assert.equal(secCalls(h, 'clearSection'), 0);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('A4-4 押す → 芯の口が 1 回 → 札が sectionAPos・sectionBPos の位置（%）に出る。片方だけは札が薄く帯なし・一言。両方で帯（位置と幅）。消すで全部消える', async () => {
+  const h = await secMain();
+  try {
+    const e = h.els;
+    h.core.seekSeconds(1);
+    assert.equal(e['section-mark-a'].click(), true);
+    assert.equal(secCalls(h, 'setMarkA'), 1);
+    let v = h.view();
+    assert.equal(v.sectionKind, 'a_only');
+    assert.equal(e['section-flag-a'].hidden, false);
+    near(pctNum(e['section-flag-a'].style.left), v.sectionAPos * 100, 'A の位置（%）');
+    near(v.sectionAPos, 1 / 3, '1 秒 / 3 秒');
+    assert.equal(e['section-flag-b'].hidden, true);
+    assert.equal(e['section-band'].hidden, true, '片方だけの時は帯なし');
+    assert.equal(e['section-flag-a'].getAttribute('data-dim'), 'true', '片方だけの時は札が薄い');
+    assert.equal(e['section-note'].textContent, T('page.section_need_b'));
+    assert.equal(e['section-clear'].disabled, false);
+    assert.equal(e['section-marks'].getAttribute('data-kind'), 'a_only');
+
+    h.core.seekSeconds(2);
+    assert.equal(e['section-mark-b'].click(), true);
+    assert.equal(secCalls(h, 'setMarkB'), 1);
+    v = h.view();
+    assert.equal(v.sectionKind, 'valid');
+    near(pctNum(e['section-flag-a'].style.left), v.sectionAPos * 100, 'A（両方）');
+    near(pctNum(e['section-flag-b'].style.left), v.sectionBPos * 100, 'B');
+    assert.equal(e['section-band'].hidden, false);
+    near(pctNum(e['section-band'].style.left), v.sectionAPos * 100, '帯の左');
+    near(pctNum(e['section-band'].style.width), (v.sectionBPos - v.sectionAPos) * 100, '帯の幅');
+    near(pctNum(e['section-band'].style.width), 100 / 3, '帯の幅は 1/3');
+    assert.deepEqual([e['section-flag-a'].getAttribute('data-dim'), e['section-flag-b'].getAttribute('data-dim')], ['false', 'false']);
+    assert.equal(e['section-note'].textContent, T('page.section_playing'));
+    assert.equal(e['section-marks'].getAttribute('data-kind'), 'valid');
+
+    assert.equal(e['section-clear'].click(), true);
+    assert.equal(secCalls(h, 'clearSection'), 1);
+    assert.equal(h.view().sectionKind, 'none');
+    ['section-flag-a', 'section-flag-b', 'section-band'].forEach((i) => assert.equal(e[i].hidden, true, i + ' が消える'));
+    assert.equal(e['section-note'].textContent, '');
+    assert.equal(e['section-clear'].disabled, true);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('A4-5 B だけを置いた時: B の札だけが薄く出て、A の札と帯は出ない。一言は「A を置くと」。A を置くと両方になる', async () => {
+  const h = await secMain();
+  try {
+    const e = h.els;
+    h.core.seekSeconds(2);
+    assert.equal(e['section-mark-b'].click(), true);
+    assert.deepEqual([h.view().sectionKind, e['section-flag-a'].hidden, e['section-flag-b'].hidden, e['section-band'].hidden], ['b_only', true, false, true]);
+    assert.equal(e['section-flag-b'].getAttribute('data-dim'), 'true');
+    near(pctNum(e['section-flag-b'].style.left), 200 / 3, 'B の位置');
+    assert.equal(e['section-note'].textContent, T('page.section_need_a'));
+    h.core.seekSeconds(1);
+    assert.equal(e['section-mark-a'].click(), true);
+    assert.deepEqual([h.view().sectionKind, e['section-flag-a'].hidden, e['section-flag-b'].hidden, e['section-band'].hidden], ['valid', false, false, false]);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('A4-6 描き直し: 画面を触らず芯の口で置いても、知らせ（transport:section）で画面が変わる。曲を替えると印は消え、繰り返しの入は残る', async () => {
+  const h = await secMain();
+  try {
+    const e = h.els;
+    h.core.setRepeat(true);
+    assert.equal(e['repeat-toggle'].getAttribute('data-mode'), 'one', '知らせ repeat で描き直す');
+    h.core.seekSeconds(1); h.core.markA(); h.core.seekSeconds(2); h.core.markB();
+    assert.equal(e['section-band'].hidden, false, '知らせ transport:section で描き直す');
+    assert.equal(h.view().sectionKind, 'valid');
+    await h.poll(cs.st('S', { select_id: 2, name: 'b' }));
+    await h.goMain(2);
+    assert.equal(h.view().sectionKind, 'none');
+    ['section-flag-a', 'section-flag-b', 'section-band'].forEach((i) => assert.equal(e[i].hidden, true, i));
+    assert.equal(e['section-note'].textContent, '');
+    assert.equal(e['repeat-toggle'].getAttribute('data-mode'), 'one', '繰り返しの状態は曲を替えても残る');
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('A4-7 繰り返しのボタン: 押すと 4 状態を 1 つ進む（芯の cycleRepeat）。状態が data-mode と data-on で分かる。区間が有効な間は、切以外は効かない事が見える（薄く・一言）', async () => {
+  const h = await secMain();
+  try {
+    const e = h.els; const t = e['repeat-toggle'];
+    const look = () => [h.view().repeatMode, t.getAttribute('data-mode'), t.getAttribute('data-on'), t.getAttribute('data-active')];
+    assert.equal(t.click(), true);
+    assert.equal(secCalls(h, 'setRepeat'), 1);
+    assert.deepEqual(look(), ['all', 'all', 'true', 'true']);
+    assert.equal(e['repeat-note'].textContent, '');
+    h.core.seekSeconds(1); h.core.markA(); h.core.seekSeconds(2); h.core.markB();
+    assert.deepEqual(look(), ['all', 'all', 'true', 'false'], '区間が有効な間は、選んでいるが効かない');
+    assert.equal(e['repeat-note'].textContent, T('page.repeat_overridden'));
+    assert.equal(t.disabled, false, '効かなくても入・切は替えられる');
+    h.core.clearSection();
+    assert.deepEqual([t.getAttribute('data-active'), e['repeat-note'].textContent], ['true', '']);
+    for (const mode of ['one', 'shuffle']) { assert.equal(t.click(), true); assert.deepEqual(look(), [mode, mode, 'true', 'true']); }
+    assert.equal(t.click(), true);
+    assert.deepEqual(look(), ['off', 'off', 'false', 'false']);
+    assert.equal(e['repeat-note'].textContent, '', '切の時は一言なし');
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('A4-8 押せない時: view の can* が偽なら disabled で、押しても芯の口を呼ばない。有効でない区間（invalid）は札が薄く帯なしで、最小の長さを一言で知らせる', async () => {
+  const h = await secMain();
+  try {
+    const e = h.els;
+    const real = h.core.getView;
+    h.core.getView = () => Object.assign({}, real(), { canMarkA: false, canMarkB: false, canSectionClear: false, canRepeat: false });
+    h.ui.render();
+    assert.deepEqual([e['section-mark-a'].disabled, e['section-mark-b'].disabled, e['section-clear'].disabled, e['repeat-toggle'].disabled], [true, true, true, true]);
+    assert.deepEqual([e['section-mark-a'].click(), e['section-mark-b'].click(), e['section-clear'].click(), e['repeat-toggle'].click()], [false, false, false, false]);
+    assert.deepEqual([secCalls(h, 'setMarkA'), secCalls(h, 'setMarkB'), secCalls(h, 'clearSection'), secCalls(h, 'setRepeat')], [0, 0, 0, 0]);
+    h.core.getView = () => Object.assign({}, real(), { sectionKind: 'invalid', sectionValid: false, sectionAPos: 0.5, sectionBPos: 0.5, sectionMinSec: 0.5, canSectionClear: true });
+    h.ui.render();
+    assert.deepEqual([e['section-flag-a'].hidden, e['section-flag-b'].hidden, e['section-band'].hidden], [false, false, true], 'invalid: 札は出て、帯は出ない');
+    assert.deepEqual([e['section-flag-a'].getAttribute('data-dim'), e['section-flag-b'].getAttribute('data-dim')], ['true', 'true']);
+    assert.equal(e['section-note'].textContent, T('page.section_too_short').replace('{sec}', '0.5'));
+    h.core.getView = real;
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('A4-9 メイン画面の外へ出ても、印の値を書き換えない・口を呼ばない（芯は外では区間を読まない）', async () => {
+  const h = await secMain();
+  try {
+    h.core.seekSeconds(1); h.core.markA();
+    await h.poll(cs.st('S', { select_id: 2, name: 'b' }));
+    assert.deepEqual(h.visible(), ['screen-select']);
+    const v = h.view();
+    assert.deepEqual([v.sectionKind, v.canMarkA, v.canMarkB, v.canSectionClear], ['none', false, false, false]);
+    assert.deepEqual([h.core.markA(), h.core.markB(), h.core.clearSection()], [false, false, false]);
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+// ---------- 書き出しの窓: 区間だけを書き出す選び（P2-4 B2）----------
+test('B2-1 置き場と部品: 選びは形式の下・保存先の上。はじめは切で押せない。辞書に文が在る', () => {
+  const dlg = /<div id="export-dialog"[\s\S]*?<div class="row modal-actions">/.exec(HTML)[0];
+  const iFmt = dlg.indexOf('id="export-fmt-wav"');
+  const iSec = dlg.indexOf('id="export-section"');
+  const iDest = dlg.indexOf('id="export-dest"');
+  assert.ok(iFmt > 0 && iSec > iFmt && iDest > iSec, '形式の下・保存先の上');
+  const btn = /<button id="export-section"([^>]*)>/.exec(HTML)[1];
+  assert.ok(/aria-pressed="false"/.test(btn) && /data-on="false"/.test(btn) && /\sdisabled(\s|$)/.test(btn), 'はじめは切・押せない');
+  ['export-section-info', 'export-section-note'].forEach((i) => assert.ok(HTML.includes('id="' + i + '"'), i));
+  ['page.export_section', 'page.export_section_info', 'page.export_section_need'].forEach((k) => T(k));
+});
+
+test('B2-2 区間が有効でない間: 選びは押せず、理由の一言が出て、範囲の表示は空。押しても芯の口を呼ばず、切のまま', async () => {
+  const h = await exportMain();
+  try {
+    const e = h.els;
+    e['btn-export'].click();
+    for (const ops of [[], [[1, 'A']]]) {
+      for (const [pos] of ops) { h.core.seekSeconds(pos); h.core.markA(); }
+      assert.equal(e['export-section'].disabled, true);
+      assert.equal(e['export-section'].getAttribute('aria-pressed'), 'false');
+      assert.equal(e['export-section'].getAttribute('data-on'), 'false');
+      assert.equal(e['export-section-note'].textContent, T('page.export_section_need'));
+      assert.equal(e['export-section-info'].textContent, '');
+      assert.equal(e['export-section'].click(), false);
+      assert.equal(h.view().exportSection, false);
+    }
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('B2-3 区間が有効な間: 選べて、始め・終わり・長さが出る。入れると aria-pressed と data-on が入になり、押した時に range が載る。区間が消えると切に戻って理由が出る', async () => {
+  const h = await exportMain({ export: cs.exs({ job: 5, destination: DEST }) });
+  try {
+    const e = h.els;
+    h.core.seekSeconds(1); h.core.markA(); h.core.seekSeconds(2); h.core.markB();
+    e['btn-export'].click();
+    assert.equal(e['export-section'].disabled, false);
+    assert.equal(e['export-section-note'].textContent, '');
+    assert.equal(e['export-section-info'].textContent,
+      T('page.export_section_info').replace('{start}', '0:01.0').replace('{end}', '0:02.0').replace('{length}', '0:01.0'));
+    // 秒より細かい所が分かる: 最小の長さ 0.5 秒の区間が「0:00」にならない
+    assert.equal(Ui.formatTimeFine(0.5), '0:00.5');
+    assert.equal(Ui.formatTimeFine(61.26), '1:01.2');     // 切り捨て（表示が、実際より先の時刻を出さない）
+    assert.equal(Ui.formatTimeFine(59.99), '0:59.9');     // 繰り上がって「0:60.0」にならない
+    assert.equal(Ui.formatTimeFine(-3), '0:00.0');
+    assert.equal(Ui.formatTimeFine(NaN), '0:00.0');
+    assert.equal(e['export-section'].getAttribute('aria-pressed'), 'false');
+    assert.equal(e['export-section'].click(), true);
+    assert.equal(e['export-section'].getAttribute('aria-pressed'), 'true');
+    assert.equal(e['export-section'].getAttribute('data-on'), 'true');
+    assert.equal(e['export-section-info'].getAttribute('data-on'), 'true');
+    assert.equal(e['export-section'].click(), true, 'もう一度押すと切');
+    assert.deepEqual([e['export-section'].getAttribute('aria-pressed'), e['export-section'].getAttribute('data-on'), h.view().exportSection], ['false', 'false', false]);
+    assert.equal(e['export-section'].click(), true);
+    assert.equal(e['export-section'].getAttribute('aria-pressed'), 'true');
+    assert.equal(e['export-start'].click(), true); await h.settle();
+    const body = exportPosts(h).slice(-1)[0].body;
+    assert.deepEqual(body.range, { start: 44100, end: 88200, rate: 44100 });
+    await h.replyPost('api/export_start', { accepted: true });
+    await h.poll(RS(5, { export: cs.exs({ job: 5, destination: DEST, seq: 1, status: 'failed', error: T('export.bad_range') }) }));
+    assert.equal(e['export-result-text'].textContent, T('export.bad_range'), '断られた文は今の失敗の出し方に乗る');
+    // 区間を消すと、切に戻り、理由が出る
+    h.core.clearSection();
+    assert.equal(e['export-section'].getAttribute('aria-pressed'), 'false');
+    assert.equal(e['export-section'].disabled, true);
+    assert.equal(e['export-section-note'].textContent, T('page.export_section_need'));
+    assert.equal(e['export-section-info'].textContent, '');
+  } finally { h.ui.destroy(); h.core.dispose(); }
+});
+
+test('B2-4 窓を閉じて開き直すと切。切のまま押すと range の鍵が無い', async () => {
+  const h = await exportMain({ export: cs.exs({ job: 5, destination: DEST }) });
+  try {
+    const e = h.els;
+    h.core.seekSeconds(1); h.core.markA(); h.core.seekSeconds(2); h.core.markB();
+    e['btn-export'].click(); e['export-section'].click();
+    assert.equal(e['export-close'].click(), true);
+    e['btn-export'].click();
+    assert.equal(e['export-section'].getAttribute('aria-pressed'), 'false');
+    assert.equal(e['export-start'].click(), true); await h.settle();
+    assert.equal(Object.prototype.hasOwnProperty.call(exportPosts(h).slice(-1)[0].body, 'range'), false);
   } finally { h.ui.destroy(); h.core.dispose(); }
 });

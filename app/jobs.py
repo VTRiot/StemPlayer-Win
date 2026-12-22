@@ -32,6 +32,8 @@ from stemcore.progress import (STAGE_COMPUTE, STAGE_DONE, STAGE_FAILED, STAGE_PR
                                STAGE_WRITE)
 from stemcore.stemset import META_NAME, STEM_NAMES, stem_path
 
+from .library import _meta_key, _meta_source_path, _plain_dir, _read_meta, normalize_key
+from .original import KIND_ORIGINAL, KIND_STEMS, ORIGINAL_NAME, prepare_original
 from .winjob import WinJob
 
 # 親が持つ状態（計画 §1-3。R の中の E・F の区別は画面の側が持つ）
@@ -116,6 +118,20 @@ def validate_result(rec: "JobRecord") -> str | None:
     if isinstance(samples, bool) or not isinstance(samples, int) or samples < 1:
         return bad("result.samples_invalid")
     need = samples * config.load()["audio"]["channels"] * _BYTES_PER_SAMPLE
+    # 種類の無い記録（この関数だけを使う、前からの呼び手）は、今までどおり 4 パートの結果として検査する
+    if getattr(rec, "kind", KIND_STEMS) == KIND_ORIGINAL:
+        if meta.get("kind") != KIND_ORIGINAL:
+            return bad("result.meta_shape", name=META_NAME)
+        path = d / ORIGINAL_NAME
+        try:
+            if not path.is_file():
+                return bad("result.file_missing", name=path.name)
+            size = path.stat().st_size
+        except OSError:
+            return bad("result.file_missing", name=path.name)
+        if size < need:
+            return bad("result.file_too_small", name=path.name)
+        return None
     for name in STEM_NAMES:
         path = stem_path(d, name)
         try:
@@ -248,13 +264,28 @@ def _is_exe() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def child_python() -> tuple[str, dict[str, str] | None, int]:
+    """Python として子を起こす時の、実行体・環境変数（None は親のまま）・起こす時の印。
+
+    `.venv` の python は、起こすと本物の Python を子として起こす中継。端末を持つ python は、端末の係（conhost）を連れてくる。
+    どちらも、混んだ機械では子を束へ入れる前に生まれて束の外に残り、分離を始められない（H76）。そこで、本物の Python を直に起こし
+    （`.venv` の部品は環境変数で見える。標準の multiprocessing と同じやり方）、端末も持たせない。
+    これで「始めてよい」の前に、中継と端末の係は生まれない（起動の時に別のプロセスを起こす部品を入れた環境は、`_check_membership` が見る）。"""
+    if sys.platform != "win32":
+        return sys.executable, None, 0
+    base = getattr(sys, "_base_executable", None) or sys.executable
+    if os.path.normcase(base) == os.path.normcase(sys.executable):
+        return sys.executable, None, subprocess.DETACHED_PROCESS
+    return base, {**os.environ, "__PYVENV_LAUNCHER__": sys.executable}, subprocess.DETACHED_PROCESS
+
+
 def child_command(in_path: Path, out_dir: Path, job: int) -> list[str]:
     """子を起こす命令。exe（まとめた物）のときは、同じ exe に隠しの引数を付ける（`sys.executable -m` は exe では成り立たない）。
-    開発の起こし方のときは `python -m stemcore.cli`。"""
+    開発の起こし方のときは `python -m stemcore.cli`（どの python かは `child_python`）。"""
     tail = ["separate", "--in", str(in_path), "--out", str(out_dir), "--job", str(job)]
     if _is_exe():
         return [sys.executable, CHILD_FLAG, *tail]
-    return [sys.executable, "-m", "stemcore.cli", *tail]
+    return [child_python()[0], "-m", "stemcore.cli", *tail]
 
 
 def child_cwd() -> Path:
@@ -267,9 +298,13 @@ def child_cwd() -> Path:
 
 def default_spawn(in_path: Path, out_dir: Path, job: int) -> RealChild:
     """子を起こす（開発は `python -m stemcore.cli separate`、exe は同じ exe に隠しの引数）。窓は出さない。起こせなければ OSError。"""
-    cmd = child_command(in_path, out_dir, job)
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    p = subprocess.Popen(cmd, cwd=child_cwd(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    return spawn_command(child_command(in_path, out_dir, job))
+
+
+def spawn_command(cmd: list[str]) -> RealChild:
+    """子の命令を、製品の環境・印・管で起こす（試験の偽物の子も、ここを通す）。"""
+    env, flags = (None, getattr(subprocess, "CREATE_NO_WINDOW", 0)) if _is_exe() else child_python()[1:]
+    p = subprocess.Popen(cmd, cwd=child_cwd(), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, encoding="utf-8", creationflags=flags)
     return RealChild(p, config.load()["process"]["stderr_tail_lines"])
 
@@ -382,6 +417,7 @@ class JobRecord:
     # 済んだ結果の控えの置き場（分離を起こす直前に、曲の場所・大きさ・更新の時刻から決めた物）。None は「控えに残さない」
     # （控えを使わない設定・`--restore` で戻した結果〔由来の曲の版が分からない〕・控えから始めた結果〔もう在る〕）
     cache_dir: Path | None = None
+    kind: str = KIND_STEMS
 
 
 class JobManager:
@@ -404,6 +440,7 @@ class JobManager:
                  tree_pids: Callable[[Any], list[int]] = default_tree_pids,
                  kill_pids: Callable[[list[int]], None] = default_kill_pids,
                  wait_gone: Callable[[list[int], float], bool] = default_wait_gone,
+                 prepare_original: Callable[[Path, Path, int], None] = prepare_original,
                  log: EventLog | None = None) -> None:
         cfg = config.load()
         self.lock = threading.RLock()
@@ -412,6 +449,8 @@ class JobManager:
         self.notice_text: str | None = None    # 画面に出す知らせ（「中止しました」など）
         self.current: JobRecord | None = None  # 今のジョブ（成功・失敗・中止の後も、次のジョブが始まるまで残す）
         self.job_counter = 0
+        self._prepare_original = prepare_original
+        self._opening_original = False
         self.select_id = 0                     # 選曲の番号（M2-B3 が受け付けの規則を足す）
         self.selected_path: Path | None = None
         self._spawn = spawn
@@ -786,9 +825,19 @@ class JobManager:
         except OSError as e:   # 控えが在るかを問い合わせられない（権限など）。控えは使わず、ふつうの分離へ
             self.log.write("cache_rejected", job=None, detail=str(e))
             return False
+        return self._link_cache_locked(src, self.selected_path)[0]
+
+    def _link_cache_locked(self, src: Path, song: Path, *, enter_song: bool = False) -> tuple[bool, str | None]:
+        """（錠の中で）控えのフォルダ `src` から、新しい番号の結果のフォルダを作り、検査を通れば「読み込み中（D）」に入る。
+        `start` の道（曲のパスから控えを引く）と、`open_cached`（一覧から開く。控えの名前が先に決まっている）が共有する。
+        成功は (True, None)。失敗は (False, 理由): "link_failed"（フォルダ・リンク・写しを作れなかった）／"invalid"（作れたが検査を通らない）。
+        失敗のときの状態・番号の扱いは、`_start_from_cache_locked` の docstring のとおり。
+        `enter_song` が真なら、成功の直前に `song` を選んだ状態（`_enter_selected`＝選曲の番号が進む）にしてから D に入る
+        （`start` の道は、選んだ後に呼ばれるので偽）。失敗では選曲の番号も選んだ曲も動かさない。"""
         job = self.job_counter + 1
         out = self.stems_root / f"job{job}"
-        rec = JobRecord(job=job, in_path=self.selected_path, out_dir=out)
+        rec = JobRecord(job=job, in_path=song, out_dir=out)
+        reason = "invalid"
         try:
             if out.exists():
                 shutil.rmtree(out)
@@ -803,6 +852,7 @@ class JobManager:
             why = self._validate(rec)
         except (OSError, ValueError, TypeError) as e:
             why = str(e)
+            reason = "link_failed"
         if why is not None:
             shutil.rmtree(out, ignore_errors=True)
             left = True   # 作りかけを消せたか分からないときは、残っている側に倒す
@@ -814,15 +864,180 @@ class JobManager:
                 # 作りかけのフォルダを消せなかった。ふつうの分離が同じ番号のフォルダ（控えを指すリンクが残っている）へ書かないように、番号を飛ばす
                 self.job_counter = job
             self.log.write("cache_rejected", job=job, detail=why, left=left)
-            return False
+            return False, reason
         self.job_counter = job
         rec.outcome = OUTCOME_SUCCESS
         rec.done.set()
+        if enter_song:
+            self._enter_selected(song)
         self.current = rec
         self.state = STATE_D
         rec.load_started = self._clock()
         self.log.write("cache_hit", job=job)
-        return True
+        return True, None
+
+    # ------------------------------------------------------------------ 一覧から開く（分離を起こさない口。P2-6a）
+    def open_cached(self, name: Any) -> dict:  # noqa: ANN401
+        """分離済みの曲を、保存の置き場の名前（64 桁の 16 進のフォルダ名）で開く。曲のパスから引き直さない（曲のファイルが動いた・
+        消えた・書き換わった後でも開ける）。**どの失敗でも分離を起こさない**（子を起こす道へ進まない。`start` を呼ばない）。
+        受けるのは A・S・R のとき（B・C・D・G は断る。`select` と同じ）。R から開くと、前の結果のフォルダを消す（控えは残る）。
+
+        返すのは {"accepted": bool, "reason": 理由|None, "select_id": 今の番号, "job": 開いたジョブの番号|None}。
+        理由: state（A・S・R でない）／bad_id（名前の形が悪い）／not_found（置き場が無い・その名前の通常のフォルダが無い・リンク）／
+        invalid（meta.json が読めない・曲の元のパスが無い・結果の検査を通らない）／link_failed（結果のフォルダを作れなかった）。
+        断ったときは、状態・選曲の番号・選んだ曲・原因の文を 1 つも動かさない。記録 `open_cached_rejected`（reason・name）を 1 行。
+        ただし、ほかの口（`snapshot`・`select`・`report_load`）と同じく、入口で読み込みの時間切れの始末を先に走らせる。
+        受けるか断るかは、その始末の後の状態で決める（時間切れは、時刻が起こす変化で、断った事が起こす変化ではない）。"""
+        with self.lock:
+            dropped = self._expire_load_locked()
+            old = self.current if self.state == STATE_R else None
+            reason = self._open_cached_locked(name)
+            if reason is None:
+                dropped = dropped or old
+            res = {"accepted": reason is None, "reason": reason, "select_id": self.select_id,
+                   "job": self.current.job if reason is None else None}
+        if dropped is not None:
+            self._drop_result_dir(dropped)
+        return res
+
+    def current_kind(self) -> str | None:
+        with self.lock:
+            if self.state in (STATE_D, STATE_R) and self.current is not None:
+                return self.current.kind
+            return None
+
+    def _original_path(self, path: object) -> Path | None:
+        if not isinstance(path, (str, Path)):
+            return None
+        try:
+            song = Path(path)
+            if song.suffix.lower() not in self._select_suffixes or not song.is_file():
+                return None
+            if song.resolve(strict=True).is_relative_to(self.stems_root.resolve()):
+                return None
+        except (OSError, ValueError, RuntimeError):
+            return None
+        return song
+
+    def open_original(self, path: str | Path) -> dict:
+        """Prepare one WAV outside the lock, then publish it as a loading result."""
+        allowed = (STATE_A, STATE_S, STATE_R)
+        expired = old = None
+        owns_open = False
+        out = None
+        opened_job = None
+        reason = "state"
+        try:
+            with self.lock:
+                expired = self._expire_load_locked()
+                if self.state in allowed:
+                    reason = "busy"
+                    if not self._opening_original:
+                        reason = "not_audio"
+                        song = self._original_path(path)
+                        if song is not None:
+                            self._opening_original = owns_open = True
+                            self.job_counter += 1
+                            job = self.job_counter
+
+            if owns_open:
+                reason = "decode_failed"
+                out = self.stems_root / f"job{job}"
+                if out.exists():
+                    shutil.rmtree(out)
+                out.mkdir(parents=True)
+                self._prepare_original(song, out, job)
+                reason = "invalid"
+                rec = JobRecord(job=job, in_path=song, out_dir=out, kind=KIND_ORIGINAL)
+                if self._validate(rec) is None:
+                    reason = "state"
+                    with self.lock:
+                        if self.state in allowed:
+                            load_started = self._clock()
+                            rec.outcome = OUTCOME_SUCCESS
+                            rec.done.set()
+                            rec.load_started = load_started
+                            old = self.current if self.state == STATE_R else None
+                            self._enter_selected(song)
+                            self.current = rec
+                            self.state = STATE_D
+                            self._opening_original = owns_open = False
+                            opened_job = job
+                            reason = None
+                            select_id = self.select_id
+        except Exception:
+            # Keep the failure reason for the stage that raised.
+            pass
+        finally:
+            if owns_open:
+                try:
+                    if out is not None:
+                        shutil.rmtree(out, ignore_errors=True)
+                except Exception:
+                    pass
+                finally:
+                    with self.lock:
+                        self._opening_original = False
+                        select_id = self.select_id
+            elif opened_job is None:
+                with self.lock:
+                    select_id = self.select_id
+            for dropped in (old, expired):
+                if dropped is not None:
+                    try:
+                        self._drop_result_dir(dropped)
+                    except Exception:
+                        pass
+
+        if reason is None:
+            self.log.write("open_original", job=opened_job)
+        else:
+            self.log.write("open_original_rejected", reason=reason)
+        return {"accepted": reason is None, "reason": reason, "select_id": select_id,
+                "job": opened_job}
+
+    def _open_cached_locked(self, name: Any) -> str | None:  # noqa: ANN401
+        """`open_cached` の本体（錠の中）。成功は None、断ったときは理由。"""
+        def no(reason: str) -> str:
+            self.log.write("open_cached_rejected", reason=reason, name=name if isinstance(name, str) else None)
+            return reason
+
+        if self.state not in (STATE_A, STATE_S, STATE_R):
+            return no("state")
+        if not isinstance(name, str) or normalize_key(name) != name:   # 64 桁・16 進・小文字だけ（区切り・.. ・絶対パス・大文字は全部ここで落ちる）
+            return no("bad_id")
+        if self.cache_root is None:
+            return no("not_found")
+        src = self.cache_root / name
+        try:
+            if not _plain_dir(os.lstat(src)):   # フォルダでない・リンク・ジャンクション
+                return no("not_found")
+        except OSError:
+            return no("not_found")
+        song_text = _meta_source_path(_read_meta(src))
+        if song_text is None:
+            return no("invalid")
+        done, why = self._link_cache_locked(src, Path(song_text), enter_song=True)
+        if not done:
+            return no(why or "invalid")
+        self.log.write("open_cached", job=self.current.job, name=name)
+        return None
+
+    def delete_guard(self) -> dict:
+        """消す道（`Library.delete(id, key, **guard)`）へ渡す 2 つの値を、錠の中で 1 度に取る。読むだけ（状態は動かさない）。
+
+        busy: 状態が A・S・R でなければ True（B・C・D・G は消せない）。R で、いま開いている曲の指紋が読めないときも True
+        （どの結果が同じ曲か比べられないので、堅い側に倒す）。open_key: R のとき、今の結果の meta.json の source.sha256（小文字 64 桁）。
+        R 以外・読めないときは None。
+        次の段へ: 取ってから消すまでの間に状態が動かないよう、`with mgr.lock:` で `delete_guard()` と `delete` を包む（錠は入れ子にできる）。"""
+        with self.lock:
+            if self.state not in (STATE_A, STATE_S, STATE_R):
+                return {"busy": True, "open_key": None}
+            if self.state != STATE_R:
+                return {"busy": False, "open_key": None}
+            rec = self.current
+            key = None if rec is None or rec.result_dropped else _meta_key(_read_meta(Path(rec.out_dir)))
+            return {"busy": key is None, "open_key": key}
 
     def _start_locked(self) -> bool:
         self.job_counter += 1

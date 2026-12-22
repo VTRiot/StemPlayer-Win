@@ -180,6 +180,31 @@ def test_pick_start_done_over_http_writes_the_file(kit, tmp_path, serve):  # noq
     assert ms.ffmpeg_children() == []
 
 
+def test_start_with_a_range_over_http_writes_only_the_range_and_bad_ones_are_refused(kit, tmp_path, serve):  # noqa: F811
+    """P2-4 B1。{"job","format","mix","range"} の range が配信口から芯まで届き、出来たファイルは範囲の長さ。range 省略・null は全部。
+    形が悪い range は bad_request の返事（状態は変わらない）。曲の外の range は受けた上で、状態の失敗（辞書の文）になり、ファイルは残らない。"""
+    r = Ready(kit, tmp_path)
+    gate = FeatureGate()
+    srv, c = serve(r, make(r, gate=gate), gate)
+    rate = config.load()["audio"]["sample_rate"]
+    assert post(c, "export_pick", {"job": JOB, "format": "wav"}) == (200, {"accepted": True})
+    bad = {"accepted": False, "reason": exporter.REASON_BAD_REQUEST}
+    for shape in ({"start": 0, "end": 30000}, {"start": True, "end": 30000, "rate": rate}, {"start": 0, "end": 30000, "rate": 0}, [1, 2]):
+        assert post(c, "export_start", start_body(range=shape)) == (200, bad), shape
+    assert c.state()["export"]["status"] == exporter.STATUS_IDLE and c.state()["export"]["seq"] == 0 and r.listing() == []
+    assert post(c, "export_start", start_body(range={"start": 0, "end": 10_000_000, "rate": rate})) == (200, {"accepted": True})
+    failed = wait_done(c, "failed", "done", "cancelled")
+    assert failed["status"] == exporter.STATUS_FAILED and failed["error"] == i18n.t("export.bad_range") and r.listing() == []
+    assert post(c, "export_pick", {"job": JOB, "format": "wav"}) == (200, {"accepted": True})
+    assert post(c, "export_start", start_body(range={"start": 20000, "end": 50000, "rate": rate})) == (200, {"accepted": True})
+    assert wait_done(c, "done", "failed")["status"] == exporter.STATUS_DONE
+    assert ms.read_wav(r.dest_dir / "out.wav").shape[0] == 30000
+    assert post(c, "export_pick", {"job": JOB, "format": "wav"}) == (200, {"accepted": True})
+    assert post(c, "export_start", start_body(range=None)) == (200, {"accepted": True})
+    assert wait_done(c, "done", "failed")["status"] == exporter.STATUS_DONE
+    assert ms.read_wav(r.dest_dir / "out.wav").shape[0] == r.stems["vocals"].shape[0]
+
+
 def test_mp3_over_http_has_no_network_in_args_and_no_console_window(kit, tmp_path, serve):  # noqa: F811
     """条件 8（配信口を通した 1 回）: ffmpeg の引数に URL の形が無く、入力は標準入力の生の PCM、窓を出さない指定が付く。
     （接続の試みを数える `NetGuard` は、この試験の問い合わせ（127.0.0.1）も止めるので、ここでは使わない。芯の分は test_mixdown.py）"""

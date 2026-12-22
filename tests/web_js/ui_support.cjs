@@ -33,11 +33,19 @@ class FakeEl {
     this.hidden = Object.prototype.hasOwnProperty.call(attrs, 'hidden');
     this.disabled = Object.prototype.hasOwnProperty.call(attrs, 'disabled');
     this.max = attrs.max !== undefined ? attrs.max : '';
+    this.min = attrs.min !== undefined ? attrs.min : '';
+    this.step = attrs.step !== undefined ? attrs.step : '';
     this.value = attrs.value !== undefined ? attrs.value : '';
     this.textContent = '';
     this.style = {};
     this.listeners = {};
+    this.children = [];       // ui.js が作る要素（分離済みの曲の行）の入れ物。HTML から拾った部品は空のまま
+    this.className = attrs.class !== undefined ? attrs.class : '';
   }
+  appendChild(c) { this.children.push(c); return c; }
+  replaceChildren(...nodes) { this.children = nodes; }
+  // 子孫を深さ優先で全部（試験が行の中の部品を探す）
+  descendants() { const out = []; const walk = (n) => n.children.forEach((c) => { out.push(c); walk(c); }); walk(this); return out; }
   addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); }
   removeEventListener(t, fn) { this.listeners[t] = (this.listeners[t] || []).filter((f) => f !== fn); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
@@ -76,16 +84,16 @@ async function bootUi(opts) {
   // 芯へは、配信口が出した index.html に埋まっている辞書を渡す。画面（ui.js）は、同じ辞書を doc の i18n-catalog の script から自分で読む（実機と同じ道）
   const h = await cs.boot(Object.assign({}, opts, { texts: CATALOG }));
   const els = parseHtml(HTML);
-  const doc = { getElementById: (id) => els[id] || null };
+  const doc = { getElementById: (id) => els[id] || null, createElement: (tag) => new FakeEl('', tag, {}) };
   const raf = new FakeRaf();
-  const ui = Ui.createUi({ document: doc, core: h.core, StemCore: cs.Core, raf: raf.raf.bind(raf), caf: raf.caf.bind(raf) });
+  const ui =Ui.createUi({ document: doc, core: h.core, StemCore: cs.Core, raf: raf.raf.bind(raf), caf: raf.caf.bind(raf) });
   h.els = els; h.raf = raf; h.ui = ui;
   // いま見えている部分（screen-*）の id の一覧
   h.visible = () => Object.keys(els).filter((id) => id.startsWith('screen-') && !els[id].hidden);
   return h;
 }
 
-// 製品の入口 Ui.boot() を通して、芯と画面を作る（M7 発注 012 r2 [1]）。本番と同じく、Ui.boot が StemCore.create を呼び、
+// 製品の入口 Ui.boot() を通して、芯と画面を作る。本番と同じく、Ui.boot が StemCore.create を呼び、
 // その引数に config は無い。足すのは、配信口・読み込み・時計・音の部品の模型だけ（config の鍵は足さない・消さない）。
 // 返す h は bootUi と同じ形（els・raf・ui・visible）に、created（Ui.boot が create へ渡した引数）と forwarded（本物の芯へ渡した引数）を足した物
 async function bootUiProduct(opts) {
@@ -108,7 +116,7 @@ async function bootUiProduct(opts) {
         },
       });
       booted = Ui.boot({
-        document: { getElementById: (id) => els[id] || null }, StemCore,
+        document: { getElementById: (id) => els[id] || null, createElement: (tag) => new FakeEl('', tag, {}) }, StemCore,
         location: { pathname: cs.BASE + 'app/index.html' }, console: { warn: (...a) => warns.push(a) },
         requestAnimationFrame: raf.raf.bind(raf), cancelAnimationFrame: raf.caf.bind(raf),
       });

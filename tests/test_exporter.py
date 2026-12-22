@@ -559,3 +559,80 @@ def test_failing_release_listener_is_logged_and_the_folder_still_goes(kit, tmp_p
     assert r.m.select(other)["accepted"] is True
     assert not r.out.exists()
     assert [e["job"] for e in r.m.log.find("release_listener_failed")] == [JOB]
+
+
+# ---------------------------------------------------------------- P2-4 B1: 範囲つきの書き出し
+def range_obj(**over) -> dict:
+    obj = {"start": 20000, "end": 20000 + 30000, "rate": config.load()["audio"]["sample_rate"]}
+    obj.update(over)
+    return obj
+
+
+class RecordingRun:
+    """渡された引数を記録して、本物の芯へ渡す run（呼び方が今のまま・span を持つ時だけ増える事を見る）。"""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[tuple, dict]] = []
+
+    def __call__(self, *a, **kw):  # noqa: ANN002, ANN003, ANN201
+        self.calls.append((a, kw))
+        return mixdown.export_mix(*a, **kw)
+
+
+@pytest.mark.parametrize("mode", ["omitted", "none"])
+def test_start_without_a_range_calls_the_run_with_exactly_todays_arguments(kit, tmp_path, mode):  # noqa: F811
+    """b-3。range なし（省く・None）の呼び方は今のまま: run の引数に span が無い。試験が差し替える口（span を受けない run）が壊れない。"""
+    rec = RecordingRun()
+    r, em = ready_to_start(kit, tmp_path, run=rec)
+    ok = em.start(JOB, "wav", mix_obj()) if mode == "omitted" else em.start(JOB, "wav", mix_obj(), None)
+    assert ok == (True, None)
+    assert wait_status(em, "done")["status"] == "done"
+    (args, kw), = rec.calls
+    assert "span" not in kw and set(kw) == {"cancel", "on_progress", "on_spawn", "on_leftover", "overwrite_ok", "popen", "config"}
+    assert len(args) == 4
+    assert ms.read_wav(r.dest_dir / "out.wav").shape[0] == r.stems["vocals"].shape[0]   # 全部を書き出す
+
+
+def test_start_with_a_range_passes_span_and_writes_only_the_range(kit, tmp_path):  # noqa: F811
+    """範囲つきの start は、run へ span（RangeSpec）を渡し、出来たファイルの長さは範囲の長さ。進みは範囲の中だけで 1.0 まで行く。"""
+    rec = RecordingRun()
+    r, em = ready_to_start(kit, tmp_path, run=rec)
+    assert em.start(JOB, "wav", mix_obj(), range_obj()) == (True, None)
+    done = wait_status(em, "done", "failed")
+    assert done["status"] == "done" and done["progress"] == 1.0
+    (args, kw), = rec.calls
+    assert kw["span"] == mixdown.RangeSpec(20000, 50000, config.load()["audio"]["sample_rate"])
+    assert ms.read_wav(r.dest_dir / "out.wav").shape[0] == 30000
+    assert r.listing() == ["out.wav"]
+
+
+@pytest.mark.parametrize("bad", [
+    {}, [], 5, "x", {"start": 0, "end": 30000}, range_obj(extra=1), range_obj(start=0.0), range_obj(end="30000"),
+    range_obj(start=True), range_obj(rate=0), range_obj(rate=-1), range_obj(rate=False), range_obj(end=None),
+])
+def test_start_refuses_a_malformed_range_as_bad_request_without_changing_state(kit, tmp_path, bad):  # noqa: F811
+    """b-4（形）。形が悪い range は bad_request で断り、状態（seq・status）も保存先も変えず、ファイルも作らない。"""
+    r, em = ready_to_start(kit, tmp_path)
+    assert em.start(JOB, "wav", mix_obj(), bad) == (False, exporter.REASON_BAD_REQUEST)
+    snap = em.snapshot()
+    assert snap["status"] == "idle" and snap["seq"] == 0 and snap["destination"] == {"name": "out.wav", "format": "wav"}
+    assert r.listing() == []
+    assert em.start(JOB, "wav", mix_obj(), range_obj()) == (True, None)   # 対: 直せば通る
+    wait_status(em, "done")
+
+
+@pytest.mark.parametrize("fmt", ["wav", "mp3"])
+@pytest.mark.parametrize("bad", [
+    {"start": -1, "end": 30000}, {"start": 0, "end": 10_000_000}, {"start": 5000, "end": 5000},
+    {"start": 9000, "end": 1000}, {"start": 0, "end": 100},
+])
+def test_start_with_a_range_outside_the_song_fails_with_the_dictionary_sentence_and_leaves_no_file(kit, tmp_path, bad, fmt):  # noqa: F811
+    """b-4（中身）。曲の外・最小の長さより短い範囲は、係が 4 本を開いた後に断る: 状態は失敗、理由の文は辞書の export.bad_range、
+    保存先のフォルダには何も残らない（書きかけも）。ffmpeg は起こさない。"""
+    rec = ms.RecordingPopen()
+    r, em = ready_to_start(kit, tmp_path, fmt=fmt, popen=rec)
+    obj = range_obj(**bad)
+    assert em.start(JOB, fmt, mix_obj(), obj) == (True, None)
+    done = wait_status(em, "failed", "done", "cancelled")
+    assert done["status"] == "failed" and done["error"] == t("export.bad_range")
+    assert r.listing() == [] and rec.args is None and ms.ffmpeg_children() == []

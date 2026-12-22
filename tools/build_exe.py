@@ -6,11 +6,13 @@
 作る前に、置き場の下の exe から起きたプロセスが動いていないかを見る（実行ファイルのパスで見分ける。パスが読めない物は、名前が置き場の exe と
 同じなら「居る」とみなす）。居たら、終わらせずに、何が動いているか（番号・パス）と「閉じてから回し直す」文を出して、終了コード EXIT_RUNNING（3。これだけが返す）で止まる。
 置き場には触らない。作れなかったときは EXIT_BUILD_FAILED（4）。--name は区切りを含まない名前だけ（含むと、作らずに使い方の誤り 2）。
-（動いている物を終わらせると、鳴らしている曲が止まり、分離の結果が消える。入れ替えの台本は次の発注）
+（動いている物を終わらせると、鳴らしている曲が止まり、分離の結果が消える。開いている物を新しい版に替えるのは tools/swap_exe.py）
 作り直しは PyInstaller の --noconfirm（上書き）で行う。この命令自身は、何も消さない・写しも作らない。途中の物と spec と出力の記録は build\\ の下（リポジトリに入れない。--dist を替えたときは、その置き場の下の _pyinstaller_work\\。
 出力の記録 pyinstaller_stdout.txt・pyinstaller_stderr.txt は <名前>_log\\ に、作るたびに上書きされる）。
-束ねる読み物（config・app\\web・app\\assets）は、名前に .bak を含む控えと __pycache__ を除いたファイルの一覧を作り、1 つずつ元のファイルから直に PyInstaller へ渡す
-（--add-data <元のファイル>;<束の中の同じ相対のフォルダ>。リポジトリの控えは消さない・動かさない。配る物に古い版のコードや設定が混ざらないように）。
+束ねる読み物（config・app\\web・app\\assets）は、フォルダごとに決めた製品が使う種類（BUNDLE_SUFFIXES の拡張子）だけを拾い、名前に .bak を含む控えと __pycache__ を除いた
+一覧を作り、1 つずつ元のファイルから直に PyInstaller へ渡す（--add-data <元のファイル>;<束の中の同じ相対のフォルダ>。リポジトリの控えは消さない・動かさない。
+配る物に古い版のコードや設定が混ざらないように）。新しい種類の読み物を足すときは、BUNDLE_SUFFIXES に拡張子を足す。
+製品が使わない開発の部品（EXCLUDED_MODULES）は、--exclude-module で束から外す。
 引数を読んだ後の、どの段の失敗も（動いている物を調べる所の失敗・束ねるフォルダが無い／空を含む）、作れなかった文と EXIT_BUILD_FAILED（4）になる
 （動いている物が居たと分かったときだけ 3。使い方の誤りは 2）。束ねるファイルの 1 つずつの有無（辞書・画面の部品が欠けていないか）は見ない。
 終わりに、かかった秒・exe のバイト数と更新の時刻・置き場のバイト数とファイルの数を出す。
@@ -42,20 +44,36 @@ EXIT_BUILD_FAILED = 4             # 作れなかった（PyInstaller の失敗�
 WORK_SUBDIR = "_pyinstaller_work"  # --dist を替えたとき、途中の物と spec を、その置き場の下へ分ける名前（既定の dist のときは BUILD_DIR）
 LONG_PATH_PREFIX = "\\\\?\\"      # Windows の長いパスの頭（`\\?\`）。同じ場所でも表記が違うので、比べる前に外す
 SEP = os.pathsep                  # --add-data の区切り（Windows は ";"。PyInstaller 文書の定め）
-BUNDLED_DIRS = ("config", "app/web", "app/assets")   # 束ねる読み物のフォルダ（リポジトリのルートから。束の中でも同じ相対の場所に置く）
-BUNDLE_SKIP = ("*.bak*", "__pycache__")              # 束に入れない名前（開発の控えと実行の控え。古い版のコードや設定が配る物に混ざらないように）
+# 束ねる読み物のフォルダ（リポジトリのルートから。束の中でも同じ相対の場所に置く）と、そこで製品が使う種類（拡張子）。
+# 種類で拾うのは、開発の控えの名前の形（*.mutbase.*・*.pre_mut_*・*.good・*_final など）を並べ上げなくても混ざらないようにするため。
+BUNDLE_SUFFIXES = {
+    "config": (".toml",),
+    "app/web": (".html", ".js", ".css", ".svg", ".png", ".txt"),   # .txt は同梱の部品の LICENSE（画面の部品と一緒に配る）
+    "app/assets": (".ico",),
+}
+BUNDLED_DIRS = tuple(BUNDLE_SUFFIXES)
+BUNDLE_SKIP = ("*.bak*", "__pycache__")   # 拡張子が合っても束に入れない名前（例: x.bak.png）
+# 束に入れないモジュール。開発の環境（試験と、exe を作る道具）にしか要らない物が、ライブラリの中の遅い import をたどって入るのを止める。
+# setuptools と colorama は、import を塞いだ状態で製品の部品の読み込みと模型の適用が通る事を確かめて外した（tqdm の colorama の import は、無くてもよい形）。
+EXCLUDED_MODULES = (
+    "pytest", "_pytest", "py", "pluggy", "iniconfig", "pygments",                # 試験の道具（py は pytest の配る 1 ファイル）
+    "PyInstaller", "_pyinstaller_hooks_contrib", "altgraph", "pefile", "ordlookup", "peutils", "win32ctypes",   # exe を作る道具とその依存
+    "colorama",
+    "setuptools", "_distutils_hack", "pkg_resources",
+)
 
 
 def bundle_data_files(repo: Path = REPO) -> list[tuple[Path, str]]:
     """束ねる読み物のファイルの一覧: (元のファイル, 束の中の置き先のフォルダ＝元の相対のフォルダ)。BUNDLED_DIRS の下から、
-    パスの途中のどこかが BUNDLE_SKIP に当たる物（名前に .bak を含む控え・__pycache__）を除く。見るだけで、写さない・消さない。"""
+    拡張子が BUNDLE_SUFFIXES に在る物だけを拾い、パスの途中のどこかが BUNDLE_SKIP に当たる物（名前に .bak を含む控え・__pycache__）を除く。
+    見るだけで、写さない・消さない。"""
     out: list[tuple[Path, str]] = []
     for rel in BUNDLED_DIRS:
         base = repo / rel
         found = 0
         for p in sorted(base.rglob("*")):
             parts = p.relative_to(base).parts
-            if p.is_file() and not any(fnmatch.fnmatch(part, pat) for part in parts for pat in BUNDLE_SKIP):
+            if p.is_file() and p.suffix.lower() in BUNDLE_SUFFIXES[rel] and not any(fnmatch.fnmatch(part, pat) for part in parts for pat in BUNDLE_SKIP):
                 out.append((p, p.parent.relative_to(repo).as_posix()))
                 found += 1
         if not found:   # フォルダが無い・束ねる物が 1 つも無い。空のまま通すと、設定や画面の無い exe が「作れた」になる
@@ -78,6 +96,7 @@ def pyinstaller_command(dist: Path, name: str, work_root: Path = BUILD_DIR) -> l
         # 重みの checkpoint の pickle が numpy.core.multiarray を名指しする（numpy 2 では numpy.core は旧名の橋）。
         # 静的な解析では読まれない名前なので束ねる（落とすと重みの読み込みで ModuleNotFoundError になる。段 A で実測）
         "--collect-submodules", "numpy.core",
+        *[arg for module in EXCLUDED_MODULES for arg in ("--exclude-module", module)],
         str(ENTRY),
     ]
 

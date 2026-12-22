@@ -4,7 +4,7 @@
 - 数字の突き合わせ: selftest.js の DEFAULTS が config/default.toml の [selftest_web]・[selftest] と同じ（JS は toml を読めない）
 - ページ: 配信口が決める名前（[selftest] page）の画面の部品が app/web にあり、loader.js・mixer.js・selftest.js の順で読む
 
-実機での S1 の合否は、窓つきの自己試験（ away-gate で流す）が測る。ここは「判定の式まで」。
+実機での S1 の合否は、窓つきの自己試験が測る。ここは「判定の式まで」。
 """
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ import json
 import os
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
+import node_guard
 import support
 from stemcore import config
 
@@ -47,17 +47,17 @@ def node_exe():
 
 @pytest.fixture(scope="module")
 def printed(node_exe):
-    out = subprocess.run([node_exe, str(JS_DIR / "print_selftest_defaults.cjs")], capture_output=True, text=True,
+    out = node_guard.run_node([node_exe, str(JS_DIR / "print_selftest_defaults.cjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=support.tcfg()["web_node_timeout_sec"], check=True)
     return json.loads(out.stdout)
 
 
 def test_selftest_web_js_suite(node_exe):
     """判定の式（合格・±1 の不合格・K 違い・途切れ・測れなかった）と、模型の上の流れ。1 つでも落ちたら node の出力を付けて落とす。"""
-    proc = subprocess.run(
+    proc = node_guard.run_node(
         [node_exe, "--test", "--test-reporter=spec", str(JS_DIR / "test_selftest.cjs")],
         capture_output=True, text=True, encoding="utf-8", env=dict(os.environ),
-        timeout=support.tcfg()["web_node_timeout_sec"], cwd=str(REPO),
+        timeout=support.tcfg()["selftest_web_node_timeout_sec"], cwd=str(REPO),
     )
     print(proc.stdout[-3000:])
     assert proc.returncode == 0, f"test_selftest.cjs が落ちた:\n{proc.stdout[-6000:]}\n{proc.stderr[-2000:]}"

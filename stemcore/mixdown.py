@@ -50,6 +50,7 @@ CODE_MP3_ENCODER_MISSING = "mp3_encoder_missing"
 CODE_ENCODER_FAILED = "encoder_failed"
 CODE_WRITE_FAILED = "write_failed"
 CODE_DEST_APPEARED = "dest_appeared"   # 上書きの確かめを通っていない保存先に、後からファイルが出来た（名前を替えずに失敗にする）
+CODE_BAD_RANGE = "bad_range"   # 書き出す範囲（区間）が、曲の中に収まらない・最小の長さより短い（ファイルを作らずに断る）
 CODE_FFMPEG_MISSING = errors.FFMPEG_MISSING
 
 # ffmpeg の標準エラーに、書き出し口が無い事を示す行の語（ffmpeg の出力の文字。大文字小文字は見ない）。
@@ -79,6 +80,15 @@ class MixSpec:
     gains: dict
     muted: dict
     master: float
+
+
+@dataclass(frozen=True)
+class RangeSpec:
+    """書き出す範囲。start・end は rate で数えたフレーム（始めは含み、終わりは含まない）。rate は、ファイルのサンプルレートと同じでなければ断る。"""
+
+    start: int
+    end: int
+    rate: int
 
 
 @dataclass(frozen=True)
@@ -122,6 +132,41 @@ def parse_mix(obj) -> MixSpec:  # noqa: ANN001
         raise MixError(f"master must be a finite number in [{MASTER_MIN}, {MASTER_MAX}]")
     return MixSpec(gains={n: float(gains[n]) for n in STEM_NAMES}, muted={n: muted[n] for n in STEM_NAMES},
                    master=float(master))
+
+
+def _is_int(v) -> bool:  # noqa: ANN001
+    """整数か（真偽は整数でない）。"""
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def parse_range(obj) -> RangeSpec:  # noqa: ANN001
+    """辞書（{start, end, rate}）の形を検査して RangeSpec にする。項目はちょうど 3 つ・全部が整数（真偽は断る）・rate > 0。
+    曲の中に収まるか・最小の長さ以上かは、4 本を開いた後に export_mix が見る（曲の長さを知らないとここでは決められない）。"""
+    if not isinstance(obj, dict) or set(obj) != {"start", "end", "rate"}:
+        raise MixError("range must be an object with exactly start, end, rate")
+    start, end, rate = obj["start"], obj["end"], obj["rate"]
+    if not (_is_int(start) and _is_int(end) and _is_int(rate)):
+        raise MixError("range start, end and rate must be integers")
+    if rate <= 0:
+        raise MixError("range rate must be positive")
+    return RangeSpec(start=start, end=end, rate=rate)
+
+
+def _resolve_span(span: RangeSpec | None, total: int, file_rate: int, cfg: dict) -> tuple[int, int]:
+    """範囲 → ファイルの (始め, 終わり) のフレーム。span なしは全部（0, total）。外れたら ExportError(CODE_BAD_RANGE)。
+    検査: 範囲を数えたサンプルレートがファイルと同じ・始め ≥ 0・終わり ≤ 曲の長さ・長さ ≥ 最小の長さ（[web] section_min_sec をフレームにした数。
+    切り上げ。設定は正の数だけ受けるので、長さ ≥ 1 フレーム＝終わり > 始め も、これで見る）。
+    サンプルレートが違う範囲は、直さずに断る: 丸めて直すと、曲の外にはみ出した範囲・短すぎる範囲が、丸めで通る境目が出来る。
+    画面は、いつもファイルのレートで数える（ミキサーを曲のレートで作る）ので、違うレートの範囲が届く事は無い。"""
+    if span is None:
+        return 0, total
+    min_sec = cfg["web"]["section_min_sec"]
+    if not _is_number(min_sec) or min_sec <= 0:
+        raise ExportError(CODE_BAD_CONFIG, t("export.bad_config"))
+    s, e = span.start, span.end
+    if span.rate != file_rate or s < 0 or e > total or e - s < math.ceil(min_sec * file_rate):
+        raise ExportError(CODE_BAD_RANGE, t("export.bad_range"))
+    return s, e
 
 
 # ---------------------------------------------------------------- 倍率（ui_core.js と同じ式）
@@ -364,7 +409,8 @@ def export_mix(stems_dir: Path | str, dest: Path | str, fmt: str, spec: MixSpec,
                on_leftover: Callable[[Path], None] | None = None,
                overwrite_ok: bool = True,
                popen=subprocess.Popen,  # noqa: ANN001
-               config: dict | None = None) -> ExportOutcome:
+               config: dict | None = None,
+               span: RangeSpec | None = None) -> ExportOutcome:
     """結果のフォルダの 4 本を spec の混ぜ方で 1 本にして dest へ書く。成功したときだけ dest が出来る。
 
     cancel: `is_set()` を持つ物（threading.Event）。区切りごとと、**名前を替える直前**に見る。やめたら ExportCancelled。
@@ -374,7 +420,9 @@ def export_mix(stems_dir: Path | str, dest: Path | str, fmt: str, spec: MixSpec,
       MP3 は、ffmpeg が終了コード 0 で終わり、片付け（止める・閉じる・読み手を待つ）が期限内に全部済んだ時だけ、名前を替える。
     overwrite_ok: 偽なら、保存先が既に在る時は上書きせず、名前を替えずに ExportError(CODE_DEST_APPEARED)（呼ぶ側の確かめを通っていない名前に、
       後からファイルが出来た場合）。真（既定）なら、置き換える（保存の窓が、上書きの確かめを取った名前）。偽の時の「在るか」の確かめは、名前替えそのものが行う（照会を挟まない）。
-    on_progress(done_frames, total_frames): 区切りごと。
+    span: 書き出す範囲（None なら全部）。4 本を開いた後・書き込み口を作る前に検査し、外れたら書きかけも作らずに ExportError(CODE_BAD_RANGE)。
+      範囲は、4 本を始めの位置へ送ってから終わりまでを同じ混ぜ方で書く。進み・成果の数・切り落としの数え方は、範囲の中だけ。
+    on_progress(done_frames, total_frames): 区切りごと（範囲があれば、範囲の長さが total_frames）。
     on_spawn(proc): MP3 の ffmpeg を起こした直後・最初の書き込みの前に呼ぶ（束へ入れる口）。投げたら、起こした物を止めて encoder_failed にする。
       返った直後に cancel を見る（束へ入れる間に来た合図を取りこぼさない）。
     on_leftover(path): 書きかけを消せなかった時（待ちの上限を超えた）に、最後に 1 回呼ぶ（記録に書くため。投げても失敗は替わらない）。
@@ -409,6 +457,10 @@ def export_mix(stems_dir: Path | str, dest: Path | str, fmt: str, spec: MixSpec,
             files = _open_stems(stack, stems_dir)
             head = files[STEM_NAMES[0]]
             total, rate, channels = head.frames, head.samplerate, head.channels
+            seek_to, end_at = _resolve_span(span, total, rate, cfg)   # 書き込み口を作る前（外れたら、書きかけも出来ない）
+            total = end_at - seek_to                                  # 以降の「total」は書く長さ（範囲なしは曲の全部）
+            for f in files.values():
+                f.seek(seek_to)
             try:
                 if fmt == FORMAT_WAV:
                     try:

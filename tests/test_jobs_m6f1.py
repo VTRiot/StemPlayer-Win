@@ -9,13 +9,15 @@ from __future__ import annotations
 import sys
 import threading
 import time
+from contextlib import closing, contextmanager
+from pathlib import Path
 
 import psutil
 import pytest
 
 import support
-from app.jobs import (GO_LINE, MSG_START_FAILED, MSG_STUCK, OUTCOME_FAILED, OUTCOME_STUCK, STATE_A, STATE_B,
-                      STATE_G, default_tree_pids)
+from app.jobs import (GO_LINE, MSG_START_FAILED, MSG_STUCK, OUTCOME_FAILED, OUTCOME_STUCK, OUTCOME_SUCCESS, STATE_A, STATE_B,
+                      STATE_D, STATE_G, child_python, default_tree_pids, spawn_command)
 from app.winjob import WinJob
 from jobs_support import FakeChild, FakeJob, kit, ready_line, script_spawn, wait_decided, wait_pids_gone  # noqa: F401
 
@@ -122,30 +124,89 @@ class _SlowAssignJob(WinJob):
         super().assign(child)
 
 
+class _AssignAfterRelayJob(WinJob):
+    """中継が本物の Python を起こした後で、束へ入れる（束の外の子孫を、確実に作る）。"""
+
+    def assign(self, child) -> None:  # noqa: ANN001
+        limit = time.monotonic() + support.tcfg()["m6f1_poll_wait_sec"]
+        try:
+            while not any(p.name().lower().startswith("python") for p in psutil.Process(child.pid).children()):
+                if time.monotonic() >= limit:
+                    raise OSError("中継が本物の Python を起こさない")
+                time.sleep(0.01)
+        except psutil.Error as e:   # OSError なら、製品の後始末（段 2）が子を片付ける
+            raise OSError(repr(e)) from e
+        super().assign(child)
+
+
+@contextmanager
+def _guarded(cmd):  # noqa: ANN001, ANN202
+    """製品の起こし方で子を起こす。固まったら止める（出力を待つ所に期限が無いため）。終わりに必ず止めて、消えるのを待つ。"""
+    limit = support.tcfg()["cli_wait_sec"]
+    child = spawn_command(cmd)
+    timer = threading.Timer(limit, child.kill)
+    timer.start()
+    try:
+        yield child
+    finally:
+        timer.cancel()
+        child.kill()
+        child.wait(timeout=limit)
+
+
+needs_relay = pytest.mark.skipif(sys.platform != "win32" or sys.prefix == sys.base_prefix, reason="Windows の仮想環境だけ")
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows のジョブは Windows だけ")
-def test_real_relay_inside_job(kit):  # noqa: F811
-    """条件 5: 実際の中継（.venv の python.exe）が起こした実 Python が束に入っている、と確かめが答える。"""
-    m = kit.manager(fast=False, spawn=script_spawn("done_exit"), job_factory=WinJob)
+def test_real_grandchild_of_a_member_is_inside():
+    """条件 5: 束に入れた子が後から起こした物は束の中に居る、と確かめが答える（子は、束に入ってから合図を受けて孫を起こす）。"""
+    code = ("import subprocess, sys; sys.stdin.readline(); "
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+            "print(p.pid, flush=True); sys.stdin.readline()")
+    with _guarded([child_python()[0], "-c", code]) as child, closing(WinJob()) as job:   # 束を手放すと、中の物は終わる
+        job.assign(child)
+        child.stdin.write("go\n")
+        child.stdin.flush()
+        grandchild = int(child.stdout.readline())
+        tree = list(default_tree_pids(child))
+        assert {int(child.pid), grandchild} <= {int(p) for p in tree}
+        assert job.outside_pids(tree) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows の起こし方")
+def test_product_child_sees_the_same_packages():
+    """製品の起こし方で、中継を通らず（親と同じ仮想環境の）本物の Python が動き、同じ部品が見える。"""
+    assert Path(child_python()[0]) == Path(sys._base_executable)
+    code = "import sys, os, psutil; print(sys.prefix); print(psutil.__file__); print(os.environ.get('__PYVENV_LAUNCHER__'))"
+    with _guarded([child_python()[0], "-c", code]) as child:
+        lines = child.stdout.read().splitlines()
+        assert lines == [sys.prefix, psutil.__file__, "None"], child.stderr_tail()   # 印は、子がさらに起こす物へ引き継がれない
+        assert child.wait(timeout=support.tcfg()["cli_wait_sec"]) == 0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows のジョブは Windows だけ")
+def test_product_child_starts_even_when_the_assign_is_late(kit):  # noqa: F811
+    """束へ入れるのが遅れても（混んだ機械）、製品の起こし方では「始めてよい」の前に中継も端末の係も生まれないので、分離が始まる（H76）。"""
+    m = kit.manager(fast=False, spawn=script_spawn("done_exit"), job_factory=_SlowAssignJob)
     kit.select(m)
     seen: list = []
     real_check = m._check_membership
 
     def spy(rec):  # noqa: ANN001, ANN202
-        seen.append((list(m._tree_pids(rec.child)), real_check(rec)))
-        return seen[-1][1]
+        seen.append(len(m._tree_pids(rec.child)))
+        return real_check(rec)
 
     m._check_membership = spy
-    assert m.start()
-    tree, answer = seen[0]
-    assert answer == ([], False, True), answer
-    assert len(tree) >= 2, f"中継の子孫が見えていない（中継ではない python？）: {tree}"   # 中継 + 実 Python
+    assert m.start(), m.log.entries
+    assert seen == [1]   # 子だけ。中継も端末の係も居ない
     wait_decided(m.current)
+    assert (m.current.outcome, m.state) == (OUTCOME_SUCCESS, STATE_D), m.log.entries
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows のジョブは Windows だけ")
+@needs_relay
 def test_real_relay_outside_job_is_stopped(kit):  # noqa: F811
     """束へ入れるのが遅れて実 Python が束の外になったら、始めずに、外の実 Python も止めて消えるまで確かめる。"""
-    m = kit.manager(fast=False, spawn=script_spawn("done_exit"), job_factory=_SlowAssignJob)
+    m = kit.manager(fast=False, spawn=script_spawn("done_exit", relay=True), job_factory=_AssignAfterRelayJob)
     kit.select(m)
     ok = m.start()
     assert not ok and m.state == STATE_A

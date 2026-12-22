@@ -14,8 +14,14 @@ StemPlayer is a Windows tool for practicing singing or an instrument. It splits 
 
 - Separates one song into 4 parts: Vocals, Drums, Bass, Other.
 - Per-part volume sliders and a mute button for each part, plus a Master Volume (0-200%).
+- Lets you play the original song right away, without waiting for separation.
 - Plays the mix, with a position bar to jump anywhere.
-- Exports the current mix to an MP3 (320 kbps) or WAV (16 bit) file.
+- Changes the playback speed from 50% to 150% without changing the pitch.
+- Repeats a part of a song (from A to B).
+- Keeps a song list and plays through it, with previous and next. Repeat can be off, all, one, or shuffle.
+- Exports the current mix to an MP3 (320 kbps) or WAV (16 bit) file, or only the section between A and B.
+- Keeps separated songs in the "Separated songs" window so you can open them without separating again, and delete the ones you no longer need.
+- Remembers the four part volumes, the mutes and the playback position for each song.
 
 ## Requirements
 
@@ -31,9 +37,21 @@ StemPlayer is a Windows tool for practicing singing or an instrument. It splits 
 
 ### Step 1: Get StemPlayer
 
+Close StemPlayer before you install (also when you install a newer version over it) and before you uninstall.
+
 Download `StemPlayer-Setup-<version>.exe` from the Releases page of this repository and run it. The installer is not code-signed, so Windows SmartScreen shows "Windows protected your PC". Click "More info", then "Run anyway". (To run from source instead, see "Run from source" below.)
 
-The installer needs no administrator rights and no Python. It installs into `%LOCALAPPDATA%\Programs\StemPlayer` (you can change the folder). It shows the license (`LICENSE`) during setup; you agree to it to continue. It adds a Start menu shortcut (a desktop shortcut is optional), and shows a folder screen: choose your songs folder and the folder exports should start in, and the song picker and the save dialog always start there (both default to your Music folder). It also offers two choices: "Download the separation model data now" (ticked by default, see Step 4) and "Launch StemPlayer" on the last page. The screens are in English or Japanese. If ffmpeg is not on `PATH`, the last page tells you (Step 2). Uninstall it from "Apps" in Windows Settings: only the install folder is removed. Your separated songs and logs (`%LOCALAPPDATA%\StemPlayer`) and the downloaded model data are kept; delete them yourself if you no longer need them.
+The installer needs no administrator rights and no Python. It installs into `%LOCALAPPDATA%\Programs\StemPlayer` (you can change the folder). It shows the license (`LICENSE`) during setup; you agree to it to continue. It adds a Start menu shortcut, and shows a folder screen: choose your songs folder and the folder exports should start in, and the song picker and the save dialog always start there (both default to your Music folder). It also offers three choices: a desktop shortcut (not ticked by default), "Download the separation model data now" (ticked by default, see Step 4), and "Launch StemPlayer" on the last page. The installer screens are in English or Japanese (the app itself is in English). If ffmpeg is not on `PATH`, the last page tells you (Step 2). To uninstall, close StemPlayer and remove it from "Apps" in Windows Settings: only the install folder is removed. What you made while using it (under `%LOCALAPPDATA%\StemPlayer`) is kept:
+
+| Kept | Contents |
+|---|---|
+| `_work\stems_cache\` | Separated results (about 310 MB per song) |
+| `_work\logs\`, `fetch_model.log`, `launch_error.txt` (only if it was written) | Logs |
+| `memory.json` | The remembered volumes, mutes and positions of each song, plus Master Volume and the repeat mode |
+| `playlists\` | Song lists you saved with a name (`.stemlist`) |
+| `settings.json` | Your songs folder and export folder |
+
+Deleting the `%LOCALAPPDATA%\StemPlayer` folder removes all of these, including your saved lists and remembered values. The downloaded model data is not in this folder but in PyTorch's cache folder (Step 4); delete it yourself if you no longer need it.
 
 ### Step 2: Install ffmpeg
 
@@ -43,7 +61,7 @@ StemPlayer uses ffmpeg to read MP3, m4a and WAV files. With winget:
 winget install Gyan.FFmpeg
 ```
 
-Or, with scoop: `scoop install ffmpeg`. Open a new PowerShell window afterwards and check that `ffmpeg -version` prints a version. For MP3 export, `ffmpeg -encoders` must list `libmp3lame` (both packages above include it). WAV export does not need it.
+Or, with scoop: `scoop install ffmpeg`. Open a new PowerShell window afterwards and check that `ffmpeg -version` prints a version. For MP3 export, `ffmpeg -encoders` must list `libmp3lame` (both packages above include it); without it, the "Export" window says "This ffmpeg cannot write MP3 (the libmp3lame encoder is missing). See step 2 in the README". WAV export does not need it.
 
 ### Step 3: Check WebView2
 
@@ -65,14 +83,144 @@ Start "StemPlayer" from the Start menu (or run `StemPlayer.exe`).
 
 ## Usage
 
+### What is on each screen
+
+The numbers in the pictures match the numbers in the tables.
+
+#### The song selection screen
+
+<!-- shot:select -->
+<img src="docs/screen_select.png" alt="The song selection screen" width="820">
+
+| No. | Name | What it does |
+|---|---|---|
+| 1 | Drop area | Drop a song file (MP3, m4a or WAV) here from File Explorer. The name of the chosen song is shown here too. |
+| 2 | **Select Song** | Opens a window to choose a song file. |
+| 3 | **Separate into 4 Stems** | Starts separating the song into 4 parts (shown once a song is chosen). A song you separated before opens from its kept result, without separating again. |
+| 4 | **Play without separating** | Opens the original song as it is, without separating (shown once a song is chosen). |
+| 5 | **Separated songs** | Opens the list of songs you have separated (see "The Separated songs window" below). |
+<!-- /shot -->
+
+#### The screen while separating
+
+<!-- shot:wait -->
+<img src="docs/screen_wait.png" alt="The screen while separating" width="820">
+
+| No. | Name | What it does |
+|---|---|---|
+| 1 | Current step and progress | Moves through "Reading the song", "Separating" and "Writing". |
+| 2 | Estimated time left | Depends on the speed of your PC. |
+| 3 | **Cancel** | Stops separating and goes back to the song selection screen. |
+<!-- /shot -->
+
+#### The song screen
+
+<!-- shot:main -->
+<img src="docs/screen_main.png" alt="The song screen" width="820">
+
+| No. | Name | What it does |
+|---|---|---|
+| 1 | **Export** | Saves the current mix as an MP3 or WAV file (see "The Export window" below). |
+| 2 | **Separated songs** | Opens the list of songs you have separated. |
+| 3 | **Open Another Song** | Opens a window to choose another song file. Once you choose one, the song selection screen appears. |
+| 4 | **Vocals**, **Drums**, **Bass**, **Other** | The 4 separated parts. |
+| 5 | **Mute** | Silences that part (red while silenced). Press again to return to the previous volume. |
+| 6 | Part volume | Sets the volume of that part, from 0 to 100%. |
+| 7 | **Master Volume** | Sets the overall volume, from 0 to 200%. Going above 100% may cause distortion. |
+| 8 | **Speed** | Changes the playback speed from 50 to 150%. The pitch stays the same. |
+| 9 | **100%** | Returns the speed to the original 100% (shown only while the speed is changed). |
+| 10 | Position bar | Drag it to jump anywhere in the song. The A and B flags show the section that repeats. |
+| 11 | **Set A**, **Set B** | Sets the current position as the start (A) or the end (B) of the section to repeat. |
+| 12 | **Clear** | Clears the section and stops repeating it. |
+| 13 | **Previous**, **Next** | Moves to the previous or next song in the song list (with Shuffle: the song played before, or a random next one). Dimmed when there is nowhere to go. |
+| 14 | **Play**, **Pause** | Starts playback. While playing, it becomes "Pause"; press it to pause. |
+| 15 | **Repeat: Off**, **Repeat All**, **Repeat One**, **Shuffle** | Each press moves to the next mode: off, all songs, one song, shuffle. |
+<!-- /shot -->
+
+#### The song list (left side of the window)
+
+<!-- shot:songlist -->
+<img src="docs/screen_songlist.png" alt="The song list (left side of the window)" width="300">
+
+| No. | Name | What it does |
+|---|---|---|
+| 1 | List name | Shown once the list has been saved or opened. "(edited)" appears in front when the list differs from the saved file. |
+| 2 | **Open** | Opens a saved list. |
+| 3 | **Save** | Saves the list. The first time, you choose a name and a place. |
+| 4 | **Save as** | Saves the list under another name (shown once the list has been saved or opened). |
+| 5 | Play mark (▶) | Opens that song. It does not start playing until you press "Play". |
+| 6 | Song name | Click once to select, or double-click to open. A green dot marks a separated song. |
+| 7 | **(not separated)**, **File missing** | The song is not separated yet, or its file cannot be found. |
+| 8 | **Up**, **Down** | Moves the selected song up or down. |
+| 9 | **Remove** | Takes the selected song off the list. The song file is not deleted. |
+| 10 | **Add songs** | Opens a window to choose song files to add (up to 50 at once). |
+<!-- /shot -->
+
+#### The Separated songs window
+
+<!-- shot:library -->
+<img src="docs/screen_library.png" alt="The Separated songs window" width="820">
+
+| No. | Name | What it does |
+|---|---|---|
+| 1 | Search box | Filters by title, artist, album or folder name. |
+| 2 | Number of songs and total size | The size of a separated result depends on the length of the song (about 310 MB for a three-and-a-half-minute song). |
+| 3 | **Open** | Opens the song without separating it again. |
+| 4 | **Add to list** | Adds the song to the song list on the left (dimmed if it is already there). |
+| 5 | **Delete** | Deletes the separated result, after asking you to confirm. The original song file is not deleted. The song that is open now cannot be deleted here. |
+| 6 | **Open now**, **In the list** | Marks the song that is open now, and songs that are in the song list. |
+| 7 | **Close** | Closes this window. |
+<!-- /shot -->
+
+#### The Export window
+
+<!-- shot:export -->
+<img src="docs/screen_export.png" alt="The Export window" width="820">
+
+| No. | Name | What it does |
+|---|---|---|
+| 1 | **Current mix** | The volumes and mutes used for the file. The speed is always 100%. |
+| 2 | **MP3**, **WAV** | Chooses the file format. |
+| 3 | **Export only the chosen section** | When turned on, only the part from A to B is exported (available once A and B are set on the song screen). |
+| 4 | **Choose…** | Chooses where to save the file, and its name. "Export" stays dimmed until you do this. |
+| 5 | **Export** | Starts exporting. |
+| 6 | **Close** | Closes this window. |
+<!-- /shot -->
+
+### Step by step
+
+After choosing a song, you can press "Play without separating" to hear the original right away, or press "Separate into 4 Stems". While playing the original, per-stem volume, mute, and export are unavailable. Master volume, speed, section looping, and repeat are available. To separate the song, press "Separate" to return to the selection screen, then press "Separate into 4 Stems".
+
 1. Press "Select Song" and choose a song (MP3, m4a or WAV), or drop the file onto the window.
 2. Press "Separate into 4 Stems". It takes about 2.5 minutes per song; "Cancel" stops it.
-3. Four sliders appear: Vocals, Drums, Bass, Other. At 100% with nothing muted (and Master Volume at 100%) you hear the original song. Move the sliders to keep only the parts you want. The "M" button left of a slider mutes that part. Opening another song resets the four parts to 100% and un-mutes them; Master Volume stays.
-4. Press "Play". Use the Position bar to jump around.
+3. Four sliders appear: Vocals, Drums, Bass, Other. At 100% with nothing muted (and Master Volume at 100%) you hear the original song. Move the sliders to keep only the parts you want. The "Mute" button left of a slider mutes that part (it turns red); press it again to restore the previous volume. Moving the slider of a muted part un-mutes it at that volume. When you open another song, a song with nothing remembered starts with all four parts at 100% and un-muted, and a remembered song (see "Remembered for each song" below), when opened from its separated result, has its saved volumes and mutes (with "Play without separating" all four parts are at 100%). Master Volume (0-200%, 100% at first) comes after the four part volumes and stays as it is. If the overall sound gets quieter because you muted or lowered parts, raise it above 100%, up to 200%, to hear it louder (whether it reaches the original loudness depends on the parts you kept and on that limit). Above 100% the sound may distort (nothing limits it).
+4. Press "Play". Use the position bar to jump around.
+   - "Speed" changes the playback speed from 50% to 150% in 5% steps without changing the pitch. "100%" on the right returns to the original speed. The first time you move it away from 100% for a song, it takes a moment to get ready ("Preparing…"); the song keeps playing at the original speed until then. Opening another song returns the speed to 100%.
+   - If the speed part does not work, "Could not change the speed. Move the slider to try once more" appears; moving the slider again retries once. If it still fails, "Not available on this machine" appears and that song plays at 100% only. If it stops while playing at another speed, playback pauses there, and "Play" resumes at 100%.
+   - While the speed is not 100%, the sound is stretched, so the four parts no longer add up to the original sample for sample. Exported files are always at 100% speed.
+   - "Song list" on the left holds the songs you want to practice in a row (up to 200). "Add songs" adds up to 50 files at once; separated songs can also be added with "Add to list" in the "Separated songs" window. Songs you open on the right are added to the end of the list automatically.
+   - The list starts empty each time you start StemPlayer. To keep it, press "Save" and give it a name; press "Open" to bring it back later. "(edited)" in front of the name means the list has changed since you saved it. "Save" writes to the same file again, and "Save as" saves under another name. If the file was changed elsewhere, or some of its songs could not be loaded, "Save" asks where to save instead of overwriting it. If the list has unsaved songs, "Open" asks before replacing it.
+   - Do not open a list file (`.stemlist`) you received from someone you do not know: StemPlayer goes looking for the files at the places written in the list.
+   - A list that an earlier version kept automatically is now saved as "Previous list". Use "Open" to get it back.
+   - Click a song name once to select it (the playing song does not change). "Up", "Down" and "Remove" act on the selected song; "Remove" does not delete the file. Press the play mark in a row, or double-click the name, to open that song.
+   - "(not separated)" marks a song that has not been separated yet; opening it plays the original. "File missing" means the file is no longer where it was.
+   - "Previous" and "Next" move through the list. They are disabled when there is nowhere to go.
+   - The button next to "Next" switches what happens at the end of a song each time you press it: "Repeat: Off" (go on to the next song and stop at the end of the list; a song that is not in the list just stops), "Repeat All" (go back to the top after the last song), "Repeat One" (play the same song again), and "Shuffle" (pick from the list in no fixed order, without repeating a song until all have played).
+   - To repeat only part of a song, press "Set A" where it should start and "Set B" where it should end (while playing or stopped). Flags A and B appear on the position bar with a band between them. Playback repeats from A to B and does not go past B (moving the bar past B returns to A). "Clear" removes the section.
+   - The section must be at least 0.5 seconds long. If you place a point too close to the other, the newer one stays and the other is removed. While a section is set, it takes priority over the repeat button (the song does not go on to the next one at its end). Opening another song removes the section.
+   - The section stays at the same place in the song when you change the speed. While the speed is changed, the sound overlaps very briefly where it jumps from B back to A.
+   - Remembered for each song: the four part volumes, the mutes and the last playback position. When you choose the same song with "Select Song" and press "Separate into 4 Stems" (it is not separated again if the result is still there), or open a separated song from a row of the list, it starts with those volumes and position (it does not start playing; press "Play"). A song you move to with "Previous", "Next" or the automatic advance at the end of a song gets the remembered volumes and mutes but starts from the beginning. It keeps playing if you moved with "Previous" or "Next" while playing, or through the automatic advance. A song closed within 3 seconds of its end starts from the beginning. Master Volume and the repeat mode are the same for all songs. Speed and the A-B section are not remembered, and volumes and position of a song played without separating are not remembered.
+   - Songs are told apart by their file contents, so a copy under another folder or name keeps the same values, and a different song with the same name does not.
+   - Values are saved shortly after you move a control, when you pause, about every 5 seconds while playing, and when you open another song. Changes made in the last few seconds before closing the window may be lost. They are stored in `%LOCALAPPDATA%\StemPlayer\memory.json` (up to 200 songs; the oldest are forgotten). Deleting that file clears them all.
 5. Open another song with "Open Another Song".
-6. "Export" (top of the song screen) writes the current mix to one MP3 or WAV file. When it finishes, "Open folder" opens the folder in File Explorer with the new file selected.
+6. To take the mix you set on screen with you as one file, press "Export" at the top of the song screen. The window shows the current mix (the four parts, mutes and Master Volume). Choose the format (MP3 or WAV), choose where to save and the name with "Choose…", then press "Export". A progress bar appears, and "Cancel" stops it. When it is done, "Export finished" and the location appear, and "Open folder" opens the folder in File Explorer with the new file selected. If it fails, the reason is shown. If you move a slider while the window is open, the mix in the window changes too, and the next file you export uses that mix. The four parts are added into one with the same mix you hear. If Master Volume above 100% made some parts too loud, they are clipped, and you are told at the end. You can keep playing while it exports. When A and B make a section, turn on "Export only the chosen section" to export only from A to B (handy for trimming the start and end); the window shows the start, end and length. It is off again when you reopen the window, and then the whole song is exported. MP3 is 320 kbps and WAV is 16 bit. MP3 needs ffmpeg's MP3 encoder (libmp3lame; see Step 2). If export is not available in your version, the "Export" button is disabled and shows a lock mark with "Not available".
+7. Separated songs are listed in the "Separated songs" window. Open it with the "Separated songs" button on the selection screen or the song screen. Type in the box at the top to filter by title, artist, album or folder name. Separate words with spaces to keep only the songs that match all of them (upper and lower case are treated the same).
+   - The number of songs and the total size are shown at the top. A notice appears when the total is over 6 GB (nothing is deleted automatically).
+   - "Open" opens a song without separating it again (it does not start playing). "Add to list" adds it to the song list.
+   - "Delete" asks first; press "Delete" again to remove that song's separated result. Your original song file and the remembered volumes and position are kept. The result of the song that is open now cannot be deleted.
+   - "Open now" marks the song that is open, "Older result of the same song" an older result of one song, and "Damaged result" a result that cannot be opened (delete it and separate again).
 
-Separated results are kept under `_work/stems/` (installed app: `%LOCALAPPDATA%\StemPlayer`), about 310 MB per song. You can delete those folders when you no longer need them.
+Separated results are kept per song under `_work\stems_cache\` (installed app: `%LOCALAPPDATA%\StemPlayer\_work\stems_cache\`), about 310 MB per song. When you no longer need them, use "Delete" in the "Separated songs" window. To delete the folders by hand, close StemPlayer first and delete `stems_cache`. `_work\stems\` is a working folder that is emptied every time the app starts.
 
 To change the default folders later, run the installer again, or edit `%LOCALAPPDATA%\StemPlayer\settings.json` (`music_dir` is the songs folder, `export_dir` is the export folder). There is no settings screen inside the app yet.
 
@@ -93,6 +241,8 @@ The authoritative terms are in `LICENSE` (the full text). If you are unsure what
 
 The third-party components bundled with StemPlayer are each under their own terms. See `THIRD_PARTY_NOTICES.md`.
 
+The web build of Signalsmith Stretch (MIT License), used to change playback speed while keeping pitch, is bundled unmodified as `app/web/SignalsmithStretch.js`. Its source, license text and sha256 are in `THIRD_PARTY_NOTICES.md`.
+
 Things that are not bundled (ffmpeg, the Microsoft Edge WebView2 Runtime, and the model data) follow the terms of their own distributors.
 
 ## Run from source
@@ -106,7 +256,7 @@ uv pip install -r requirements.txt --index https://download.pytorch.org/whl/cpu 
 .venv\Scripts\python.exe -m app.main
 ```
 
-Run the tests (the ones that need real songs or a window are not part of this quick run):
+Run the tests. Some of them use the song named by `song` in `[tests]` of `config/default.toml` and fail if that file is not in place (the song is not in this repository). No window opens:
 
 ```powershell
 .venv\Scripts\python.exe -m pytest tests -q
@@ -123,10 +273,10 @@ Build the app folder (PyInstaller). It takes about 2.5 minutes, and the result i
 Then build the installer with [Inno Setup 6](https://jrsoftware.org/isinfo.php). Pass the same version as `[window] version` in `config\default.toml`. In PowerShell, in the `installer` folder:
 
 ```powershell
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.0 /DLicenseFile=..\LICENSE StemPlayer.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=<version> /DLicenseFile=..\LICENSE StemPlayer.iss
 ```
 
-The result is `installer\Output\StemPlayer-Setup-1.0.0.exe`. The license passed with `/DLicenseFile` is shown during setup and installed with the app. More details (the exe, where logs are written, replacing a running copy) are in the Japanese README, "exe で使う".
+The result is `installer\Output\StemPlayer-Setup-<version>.exe`. The license passed with `/DLicenseFile` is shown during setup and installed with the app. More details (the exe, where logs are written, replacing a running copy) are in the Japanese README, "exe で使う".
 
 ## Troubleshooting
 
@@ -140,4 +290,6 @@ The result is `installer\Output\StemPlayer-Setup-1.0.0.exe`. The license passed 
 | MP3 export says "This ffmpeg cannot write MP3" | Your ffmpeg has no libmp3lame. Install one that has it (Step 2), or export WAV |
 | "Could not start ffmpeg. Close the app, open it again, and try once more" | ffmpeg could not be started (the song is not the problem). Reopen the app and pick the same song again |
 | It failed on the very first try, or the window closed | Open StemPlayer again from the Start menu and try once more |
-| Separation stopped or failed | The window returns to the song screen. Pick the song again and press "Separate into 4 Stems"; it restarts from the beginning |
+| Separation stopped or failed (also when it could not start, was cancelled, or could not be loaded) | The window returns to the screen before a song is chosen, and the chosen song is cleared (except for the reload case below). Read the message and the logs in `_work/logs/` (for the installed app, under `%LOCALAPPDATA%\StemPlayer`), pick the song again and press "Separate into 4 Stems"; it restarts from the beginning |
+| After reloading the window (Ctrl+R and so on) once separation had finished, the four parts could not be loaded: a message appears on the selection screen, the song name stays, and "Separate into 4 Stems" is visible but cannot be pressed | Press "Select Song" and choose the song again. The message goes away and the button works. Separation of that song starts from the beginning |
+| "Could not stop the separation process. Please reopen the app" (you cannot choose a song) | StemPlayer cannot tell whether separation stopped. Close the window and open it again (Step 5) |

@@ -378,6 +378,7 @@ def test_icon_splash_markup_has_no_hidden_attribute_and_has_the_dictionary_text(
 
 # ---------------------------------------------------------------------- 5: ショートカット・起こす物
 @windows_only
+@pytest.mark.skipif(not (REPO / ".venv").is_dir(), reason="このフォルダに .venv が無い（ショートカットの行き先）")
 def test_icon_shortcut_script_makes_a_lnk_with_the_right_fields(tmp_path):
     lnk = make_shortcut.make(tmp_path)
     assert lnk == tmp_path / ICFG["shortcut_name"] and lnk.is_file()

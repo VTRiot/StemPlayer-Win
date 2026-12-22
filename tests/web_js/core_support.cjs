@@ -9,6 +9,7 @@
 'use strict';
 
 const path = require('node:path');
+const Mixer = require(path.resolve(__dirname, '..', '..', 'app', 'web', 'mixer.js'));   // 区間の決まりは本物の Transport を使う
 
 const CORE_PATH = process.env.STEMPLAYER_CORE_PATH
   || path.resolve(__dirname, '..', '..', 'app', 'web', 'ui_core.js');
@@ -126,15 +127,26 @@ class FakeMixer {
   constructor(rate, opts, log) {
     this.rate = rate; this.opts = opts; this.log = log; this.state = 'empty'; this.pos = 0;
     this.gains = {}; this.calls = []; this.throwOnSetSource = false;
+    // 区間と繰り返しの決まり（置き方・後から置いた方を受ける・最小の長さ・曲を替えると消える・繰り返しは残る）は、本物の Transport をそのまま使う。
+    // 模型は、いまの位置（this.pos）をフレームにして渡すのと、操作の後に 'section' を知らせるのだけ（本物の StemMixer._sectionOp と同じ）。
+    // 再生中の音の側の合わせ（戻りの予定）は、模型では何もしない（test_mixer_loop.cjs の物）。this.calls には記録する
+    this.tp = new Mixer.Transport(rate, 0, {});
   }
   _c(n, ...a) { this.calls.push([n, ...a]); }
   _emit(reason) { if (this.opts && this.opts.onStateChange) this.opts.onStateChange(this.state, reason); }
   setSource(l) {
     this._c('setSource'); this.log.push('setSource');
     if (this.throwOnSetSource) throw new Error('rate_mismatch');
-    this.state = 'stopped'; this.pos = 0; this._emit('source');
+    this.state = 'stopped'; this.pos = 0;
+    this.tp.load(l && Number.isInteger(l.frames) && l.frames > 0 ? l.frames : this.rate * 3);
+    this._emit('source');
   }
-  clear() { this._c('clear'); this.log.push('clear'); this.state = 'empty'; this.pos = 0; this._emit('clear'); }
+  clear() { this._c('clear'); this.log.push('clear'); this.state = 'empty'; this.pos = 0; this.tp.clear(); this._emit('clear'); }
+  setRepeat(on) { this._c('setRepeat', on); this.tp.setRepeat(on, 0); this._emit('section'); }
+  setMarkA() { this._c('setMarkA'); this.tp.setMarkA(Math.round(this.pos * this.rate), 0); this._emit('section'); }
+  setMarkB() { this._c('setMarkB'); this.tp.setMarkB(Math.round(this.pos * this.rate), 0); this._emit('section'); }
+  clearSection() { this._c('clearSection'); this.tp.clearSection(0); this._emit('section'); }
+  sectionInfo() { return this.tp.sectionInfo(); }
   play() { this._c('play'); if (this.state === 'empty') throw Object.assign(new Error('no_source'), { code: 'no_source' });
     if (this.state === 'playing') return false; this.state = 'playing'; this._emit('play'); return true; }
   pause() { this._c('pause'); if (this.state !== 'playing') return false; this.state = 'paused'; this._emit('pause'); return true; }
@@ -169,7 +181,7 @@ async function boot(opts) {
   const loader = new FakeLoader(log);
   const mixers = [];
   const warns = [];
-  // 音量の曲線（M7 発注 012）の乗数 config の渡し方（試験が黙って差し替えない。3 通りだけ）:
+  // 音量の曲線の乗数 config の渡し方（試験が黙って差し替えない。3 通りだけ）:
   //   - o に config の鍵が無い: 既存の試験は値の受け渡しを見る物なので、曲線なし（乗数 1）を渡す
   //   - o に config の鍵がある（undefined も）: その値をそのまま渡す（undefined を渡しても 1 に差し替えない）
   //   - o.omitConfig === true: Core.create の引数に config の鍵ごと渡さない（製品の Ui.boot と同じ）

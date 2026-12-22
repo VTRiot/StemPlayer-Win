@@ -382,7 +382,7 @@ def test_main_run_order_and_window(rig, tmp_path):
     cfg = config.load()["window"]
     # 窓の題は「名前 バージョンの番号」（タイトルバーで版を見分ける）。番号は設定の 1 か所から
     assert wv.created["title"] == f'{cfg["title"]} {cfg["version"]}' == main.window_title() and wv.created["width"] == cfg["width"]
-    assert re.fullmatch(r"\d+\.\d+\.\d+", cfg["version"]), cfg["version"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+(-dev)?", cfg["version"]), cfg["version"]   # 開発中の版は、末尾に -dev（出す版には付けない）
     assert main.window_title(cfg, main.SELFTEST_TITLE_SUFFIX) == f'{cfg["title"]} {cfg["version"]} selftest'
     assert wv.env_at_create == cfg["webview2_args"]    # 窓を作る前に環境変数が入っている
     assert wv.start_kw == {"private_mode": True}

@@ -28,8 +28,28 @@
                                         開くのは、書き出しの管理が覚えている出来たファイルのパスだけ（中身にパスは受けない）
 - GET  `api/state` の返事に、`features`（機能の口の答え）と `export`（書き出しの状態）が付く
 
+分離済みの曲の一覧（P2-6a。`app/library.py` と `JobManager.open_cached` へ渡すだけ。ここは受けて渡す所）:
+
+- GET  `api/library`                    一覧。窓を開いた時・操作の後・状態が替わった後に画面が取る（`api/state` には混ぜない）。
+                                        曲名のタグは、返事を待たせずに後ろで 1 曲ずつ読む（`tags_pending` が真の間、次の取得で曲名が替わりうる）。
+                                        行に入れるパスは、元の曲の在るフォルダ（folder）だけ。一覧が出せない時は 200 で `failed` が真（空の一覧）
+- POST `api/library_open`               一覧の曲を開く（分離は起こさない）。中身 {"name": フォルダの名前}。返事 {"accepted", "reason"}
+- POST `api/library_delete`             1 件の分離結果を消す。中身 {"id": フォルダの名前, "key": 一覧の行の key をそのまま}。
+                                        key は、指紋が読める結果なら、壊れていても、その指紋（meta.json が無い・読めない・指紋が無い結果だけ null）。
+                                        パスは受けない（ほかの項目は読まない）。返事は、成功 {"accepted", "reason", "bytes", "files"}・
+                                        断り {"accepted", "reason"}・途中で止まった {"accepted", "reason": "partial", "deleted": 消せた数,
+                                        "left": 消す予定だったのに消していない名前}
+
+曲の一覧のファイル（返事は {"accepted", "reason", "name"}。状態の返事の playlist.file に、名前・変更の有無・直近の結果が付く）:
+
+- POST `api/playlist_save`            いまの列を書く。中身 {"as": 真偽}。偽で、いまの一覧にファイルが在り、
+                                        そのファイルが無いか、最後に読み書きした中身のままなら、窓を出さずに書く（違う時は窓を出す）
+- POST `api/playlist_open`            開く窓を出し、選ばれたファイルの列で、いまの列を置き換える。中身 {"discard_keys": 曲の鍵の配列}（省ける）。
+                                        保存していない並びが在り、discard_keys が順番までいまの並びと同じでなければ、unsaved で断る
+
 POST の返事は {"accepted": 真偽} だけ（状態は入れない。状態は問い合わせで取る）。書き出しの 4 経路だけ、断る理由があるときに
-"reason": 決まった名前 を足す（古い経路の返事は変えない）。
+"reason": 決まった名前 を足す（古い経路の返事は変えない）。一覧の 2 経路（開く・消す）の返事は、上の一覧の節のとおり
+（いつも "reason" が在り、成功の時は null。消す経路は、成功で "bytes"・"files"、途中で止まった時に "deleted"・"left" も返す）。
 断るときも 200 で accepted が偽。404 にするのは、合言葉が違う・経路が無いときだけ。
 
 配信口は、窓も画面も持たない。状態の持ち主は親（`JobManager`）で、ここは受け取って渡すだけ。
@@ -45,6 +65,8 @@ import secrets
 import shutil
 import threading
 import time
+from collections import deque
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
@@ -52,7 +74,7 @@ from typing import Any, Callable
 import numpy as np
 import soundfile as sf
 
-from stemcore import config, i18n
+from stemcore import config, i18n, stemset
 from stemcore.decode import decode_audio
 from stemcore.errors import StemError
 from stemcore.stemset import META_NAME, STEM_NAMES, stem_path
@@ -60,12 +82,19 @@ from stemcore.stemset import META_NAME, STEM_NAMES, stem_path
 from .exporter import REASON_BAD_REQUEST as BAD_REQUEST
 from .exporter import ExportManager
 from .features import FeatureGate
-from .jobs import STATE_A, STATE_D, STATE_R, JobManager
+from .jobs import STATE_A, STATE_D, STATE_R, STATE_S, JobManager
+from .library import Library, _meta_source_path, _read_meta
+from .library import normalize_key as normalize_library_key
+from .play_order import MODES, PlayOrder
+from .playlist import PlaylistStore, file_digest, list_folder, list_suffix, migrate_previous, read_list, write_list
+from .memory import MemoryStore, normalize_key
+from .original import KIND_ORIGINAL, KIND_STEMS, ORIGINAL_NAME
 from . import settings
 
 HOST = "127.0.0.1"  # 真の定数: 外のアドレスからつながせない約束（計画 §3-4）
 SERVED_STATES = (STATE_D, STATE_R)  # 結果のフォルダを出してよい親の状態
 RESULT_FILES = tuple(stem_path("", n).name for n in STEM_NAMES) + (META_NAME,)  # 今のジョブの結果の 5 ファイル
+RESULT_FILES_BY_KIND = {KIND_STEMS: RESULT_FILES, KIND_ORIGINAL: (ORIGINAL_NAME, META_NAME)}
 RESULT_TYPES = {".wav": "audio/wav", ".json": "application/json"}
 WEB_TYPES = {  # 画面の部品として出す拡張子（これ以外の物は、置いてあっても出さない）
     ".html": "text/html; charset=utf-8",
@@ -76,10 +105,27 @@ WEB_TYPES = {  # 画面の部品として出す拡張子（これ以外の物は
     ".png": "image/png",
     ".ico": "image/x-icon",
 }
+ROUTE_MEMORY_SAVE = "memory_save"  # 音量・ミュート・位置の覚えを書く（P2-5）。状態の番号・epoch には触らない
 POST_ROUTES = ("pick", "start", "cancel", "load_report")
+ROUTE_PLAY_ORIGINAL = "play_original"
+ROUTE_RESELECT = "reselect"
+MEMORY_POST_ROUTES = (ROUTE_MEMORY_SAVE,)  # 覚えの経路。POST_ROUTES（親の状態で受け入れが決まる 4 つ）とは別の組（状態に依らず受ける）
 ROUTE_EXPORT_PICK, ROUTE_EXPORT_START, ROUTE_EXPORT_CANCEL = "export_pick", "export_start", "export_cancel"
 ROUTE_EXPORT_REVEAL = "export_reveal"
 EXPORT_POST_ROUTES = (ROUTE_EXPORT_PICK, ROUTE_EXPORT_START, ROUTE_EXPORT_CANCEL, ROUTE_EXPORT_REVEAL)  # 書き出しの経路（返事に reason が付く。POST_ROUTES とは別の組）
+ROUTE_LIBRARY_OPEN, ROUTE_LIBRARY_DELETE = "library_open", "library_delete"
+ROUTE_PLAYLIST_ADD, ROUTE_PLAYLIST_REMOVE, ROUTE_PLAYLIST_MOVE = "playlist_add", "playlist_remove", "playlist_move"
+ROUTE_PLAYLIST_PICK = "playlist_pick"
+ROUTE_PLAYLIST_GO, ROUTE_PLAYLIST_SELECT = "playlist_go", "playlist_select"
+ROUTE_PLAYLIST_SAVE, ROUTE_PLAYLIST_OPEN = "playlist_save", "playlist_open"
+PLAYLIST_POST_ROUTES = (
+    ROUTE_PLAYLIST_ADD, ROUTE_PLAYLIST_REMOVE, ROUTE_PLAYLIST_MOVE, ROUTE_PLAYLIST_PICK,
+    ROUTE_PLAYLIST_GO, ROUTE_PLAYLIST_SELECT, ROUTE_PLAYLIST_SAVE, ROUTE_PLAYLIST_OPEN,
+)
+SUGGESTED_LIST_NAME = "Song list"  # 保存の窓にはじめから入れる名前の頭（後ろに今日の日付）
+PLAYLIST_OPEN_STATES = (STATE_A, STATE_S, STATE_R)
+PLAYLIST_DIRECTIONS = ("next", "prev")
+LIBRARY_POST_ROUTES = (ROUTE_LIBRARY_OPEN, ROUTE_LIBRARY_DELETE)  # 一覧の経路（返事に reason が付く。ほかの組とは別）
 INDEX_NAME = "index.html"
 JSON_TYPE = "application/json; charset=utf-8"
 
@@ -385,9 +431,60 @@ class AppServer:
                  picker: Callable[[], str | None] | None = None, token: str | None = None,
                  selftest: SelfTestBench | None = None, features: FeatureGate | None = None,
                  export: ExportManager | None = None,
-                 export_dir: Callable[[], str | None] | None = settings.export_dir) -> None:
+                 export_dir: Callable[[], str | None] | None = settings.export_dir,
+                 memory: MemoryStore | None = None, library: Library | None = None,
+                 playlist: PlaylistStore | None = None, play_order: PlayOrder | None = None) -> None:
         cfg = config.load()["server"]
         self.manager = manager
+        # 分離済みの曲の一覧（P2-6a）。置き場は親の cache_root と同じ物、記録は親の記録へ。試験は作った物を渡す
+        self.library = library if library is not None else Library(manager.cache_root, log=manager.log.write)
+        if playlist is None:
+            # 毎回空から始める。前の版が自動で残した列は、名前を付けた一覧として移しておく
+            # （自己試験は、使う人の物を動かさない）
+            max_items = config.load()["app"]["playlist_max_items"]
+            if selftest is None:
+                migrate_previous(max_items, log=manager.log)
+            playlist = PlaylistStore.session(max_items, log=manager.log)
+        self.playlist = playlist
+        self.play_order = play_order if play_order is not None else PlayOrder(history_max=self.playlist.max_items)
+        self._playlist_lock = threading.Lock()
+        # 列から曲を開く頼み（playlist_go・playlist_select）を 1 つずつ通す錠。列の錠（_playlist_lock）とは別:
+        # 曲を開く間（元の曲を読むので長い）も、列を見る口・編集の口は止めない。取る順は、この錠 → 親の錠／列の錠
+        self._playlist_open_lock = threading.Lock()
+        self._playlist_rev = 0
+        self._playlist_seq = 0
+        # 状態の返事の playlist（rev・seq・picking・last_pick・file）を 1 つの時点の値にする短い錠。
+        # この中では、ファイル・窓・指紋・ほかの錠を待たない（選ぶ窓の錠を放すのは、待たない操作）
+        self._state_lock = threading.Lock()
+        self._multi_picker: Callable[[], list[str]] | None = None
+        self._playlist_pick_lock = threading.Lock()
+        # まとめて足した直近の結果（状態の返事の last_pick）。書くのは _playlist_pick_lock を持つ間だけで、置いた辞書は書き換えない
+        self._playlist_last_pick: dict | None = None
+        # 名前を付けた一覧。書くのは _playlist_pick_lock を持つ間だけ。_list_file は (ファイルのパス, その時の列, 指紋) を丸ごと置き換える。
+        # 指紋は、最後に読んだか書いた時の中身の物。None なら、在るファイルを黙って書き替えない
+        self._list_save_dialog: Callable[[str, str], str | None] | None = None
+        self._list_open_dialog: Callable[[str], str | None] | None = None
+        self._list_file: tuple[Path, list[dict], str | None] | None = None
+        self._list_dir: Path | None = None
+        self._list_last: dict | None = None
+        # 状態の返事の dirty を決める、公開した列の写し。丸ごと置き換え、中は書き換えない
+        try:
+            self._shown_items: list[dict] = self.playlist.items()
+        except Exception:  # noqa: BLE001  列が読めなくても、起動は止めない
+            self._shown_items = []
+        # 右の画面で開いた曲を列へ足す、後ろの係（頼まれた順に 1 つずつ）
+        self._auto_lock = threading.Lock()
+        self._auto_queue: deque = deque()
+        self._auto_thread: threading.Thread | None = None
+        self._auto_stopped = False
+        self._auto_epoch = 0   # stop のたびに進める。前の番号の頼みは足さない
+        self._tags_lock = threading.Lock()
+        self._tags_tried: set[tuple] = set()   # タグの読みを後ろで始めた曲のファイル（パス・大きさ・更新の時刻。同じ物を取るたびに読み直しの係を起こさない）
+        self._tags_thread: threading.Thread | None = None
+        # 音量・位置の覚え（P2-5）。試験は作った物（置き場は tmp_path）を渡す。読めなくても例外は出ない（「保存なし」）
+        self.memory = memory if memory is not None else MemoryStore.from_config(log=manager.log)
+        self._memory_key_lock = threading.Lock()
+        self._memory_key_cache: tuple[tuple[int, str], str | None] | None = None  # ((ジョブの番号, 結果のフォルダ), 鍵)。ジョブごとに 1 回だけ読む
         # 機能の口と書き出しの管理は、ここで 1 つずつ作る（ExportManager は作った時に親へ知らせの先を足し、外す口は無いので、2 つ作らない）。
         # 保存の窓は、窓の側が後から `set_saver` で渡す。試験は作った物を渡してよい
         self.features = features if features is not None else FeatureGate()
@@ -406,6 +503,8 @@ class AppServer:
     # ------------------------------------------------------------------ 起こす・止める
     def start(self) -> str:
         """待ち受けを始め、画面の入口の URL を返す。"""
+        with self._auto_lock:
+            self._auto_stopped = False
         self._httpd = ThreadingHTTPServer((HOST, 0), self._make_handler())
         self._thread = threading.Thread(target=self._httpd.serve_forever, args=(self._cfg["poll_sec"],), daemon=True, name="app-server")
         self._thread.start()
@@ -416,7 +515,19 @@ class AppServer:
         """保存の窓（窓の側が持つ）を書き出しの管理へ渡す。"""
         self.export.set_saver(fn)
 
+    def set_multi_picker(self, fn: Callable[[], list[str]] | None) -> None:
+        self._multi_picker = fn
+
+    def set_list_dialogs(self, save: Callable[[str, str], str | None] | None,
+                         open: Callable[[str], str | None] | None) -> None:  # noqa: A002
+        self._list_save_dialog = save
+        self._list_open_dialog = open
+
     def stop(self) -> None:
+        with self._auto_lock:
+            self._auto_stopped = True
+            self._auto_epoch += 1
+            self._auto_queue.clear()
         try:
             self.export.stop()  # 書き出しをやめて待つ。配信口を止める前（親の shutdown → 終了より前）。失敗しても配信口は止める
         finally:
@@ -448,25 +559,81 @@ class AppServer:
         mgr = self.manager
         snap = mgr.snapshot()
         name = None
+        source_kind = None
         with mgr.lock:
             if snap["state"] != STATE_A and mgr.select_id == snap["select_id"] and mgr.selected_path is not None:
                 name = mgr.selected_path.stem   # 画面の題は拡張子なし（Sample Song.mp3 -> Sample Song。a.b.mp3 -> a.b）
+            rec = mgr.current
+            if snap["state"] in SERVED_STATES and rec is not None and rec.job == snap["job"]:
+                source_kind = mgr.current_kind()
         snap["name"] = name
+        snap["source_kind"] = source_kind
         # 錠の外で足す。どちらも書き出しの小さい錠だけを取り、混ぜや保存の窓を待たない（状態の問い合わせは 1 秒に 4 回来る）
         snap["features"] = self.features.snapshot()
         snap["export"] = self.export.snapshot()
+        snap["memory"] = self._memory_reply(snap["state"], snap["job"])
+        # 列の一覧が分離済みのフォルダを数えている間も、状態の返事は待たせない（列の錠は取らない）
+        snap["playlist"] = self._playlist_state()
         return snap
 
-    def _open_result_file(self, job: int, name: str):  # noqa: ANN202
-        """今のジョブの結果の 1 ファイルを開く。状態が D・R で、番号が今のジョブと同じで、名前が 5 つのどれかのときだけ。
-        状態の確かめと開くことは、錠の中で一緒に行う（確かめた後に状態が替わって別の結果が出ることを防ぐ）。"""
-        mgr = self.manager
-        mgr.snapshot()  # D の時間切れ（→A）を先に見る
-        if name not in RESULT_FILES:
+    def _playlist_state(self) -> dict:
+        """状態の返事の playlist。まとめて読むので、途中の値は混ざらない。"""
+        with self._state_lock:
+            reply = {"rev": self._playlist_rev, "seq": self._playlist_seq,
+                     "picking": self._playlist_pick_lock.locked(), "last_pick": self._playlist_last_pick}
+            bound, items, last = self._list_file, self._shown_items, self._list_last
+        dirty = bool(items) if bound is None else items != bound[1]
+        reply["file"] = {"name": None if bound is None else bound[0].stem, "dirty": dirty, "last": last}
+        return reply
+
+    def _memory_reply(self, state: str, job: int | None) -> dict:
+        """状態の返事の `memory`: `{"key": 曲の鍵 or None, "prefs": {...}, "song": {...} or None}`。
+        鍵は、状態が D・R の時だけ、今のジョブの結果の `meta.json` の `source.sha256`（曲の中身の SHA-256）。取れなければ None（曲の記録は付けない）。
+        好み（prefs）は、状態が何でも付ける（起動時の復元のため）。例外は外へ出さない。"""
+        key = self._memory_key(state, job)
+        try:
+            got = self.memory.snapshot(key)
+            prefs, song = got["prefs"], got["song"]
+        except Exception as e:  # noqa: BLE001  覚えが読めなくても、状態の返事は止めない
+            self.manager.log.write("memory_snapshot_failed", error=repr(e))
+            prefs, song = {}, None
+        return {"key": key, "prefs": prefs, "song": song}
+
+    def _memory_key(self, state: str, job: int | None) -> str | None:
+        """今のジョブの曲の鍵。ジョブごとに 1 回だけ読んで覚える（問い合わせは 1 秒に 4 回来る）。読めない・形が悪い → None（これも覚える）。"""
+        if state not in SERVED_STATES or job is None:
             return None
+        mgr = self.manager
         with mgr.lock:
             rec = mgr.current
             if mgr.state not in SERVED_STATES or rec is None or rec.job != job or rec.result_dropped:
+                return None
+            ident = (rec.job, str(rec.out_dir))
+            out_dir = Path(rec.out_dir)
+        with self._memory_key_lock:
+            hit = self._memory_key_cache
+            if hit is not None and hit[0] == ident:
+                return hit[1]
+        key: str | None = None
+        try:
+            meta = json.loads((out_dir / META_NAME).read_text(encoding="utf-8"))
+            key = normalize_key(meta["source"]["sha256"])
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            key = None
+        with self._memory_key_lock:
+            self._memory_key_cache = (ident, key)
+        return key
+
+    def _open_result_file(self, job: int, name: str):  # noqa: ANN202
+        """今のジョブが D・R で、番号が一致し、結果の種類で許された名前のファイルを開く。
+        状態の確かめと開くことは、錠の中で一緒に行う（確かめた後に状態が替わって別の結果が出ることを防ぐ）。"""
+        mgr = self.manager
+        mgr.snapshot()  # D の時間切れ（→A）を先に見る
+        with mgr.lock:
+            rec = mgr.current
+            if mgr.state not in SERVED_STATES or rec is None or rec.job != job or rec.result_dropped:
+                return None
+            if name not in RESULT_FILES_BY_KIND.get(rec.kind, ()):
                 return None
             try:
                 return open(Path(rec.out_dir) / name, "rb")  # noqa: SIM115  呼ぶ側が閉じる
@@ -532,17 +699,60 @@ class AppServer:
             if self.picker is None:
                 return False
             picked = self.picker()
-            return bool(picked) and bool(mgr.select(picked)["accepted"])
+            accepted = bool(picked) and bool(mgr.select(picked)["accepted"])
+            if accepted:
+                self.note_song(picked)
+            return accepted
         if route == "start":
             sid = body.get("select_id")
             return _is_int(sid) and mgr.start(sid)  # select_id を欠いた「分離」は受けない（H3）
         if route == "cancel":
             job = body.get("job")
             return _is_int(job) and mgr.cancel(job)
+        if route == ROUTE_MEMORY_SAVE:
+            # 値の検査は覚えの部品（読む時と同じ関数）が行う。書けない・形が悪い → 偽（500 にしない）。状態・epoch には触らない
+            try:
+                return bool(self.memory.save(body.get("key"), body.get("song"), body.get("prefs")))
+            except Exception as e:  # noqa: BLE001  部品が握りつぶすはずだが、配信の係を落とさない
+                mgr.log.write("memory_save_failed", error=repr(e))
+                return False
         # load_report: 値の検査と捨てた記録は、親（report_load）が行う
         msg = body.get("message")
         msg = msg[: self._cfg["message_max_chars"]] if isinstance(msg, str) else None
         return bool(mgr.report_load(body.get("job"), body.get("ok"), msg))
+
+    def _play_original(self, body: dict | None) -> dict:
+        sid = body.get("select_id") if body is not None else None
+        if not _is_int(sid):
+            return {"accepted": False, "reason": BAD_REQUEST}
+        mgr = self.manager
+        with mgr.lock:
+            if mgr.state != STATE_S:
+                return {"accepted": False, "reason": "state"}
+            if sid != mgr.select_id:
+                return {"accepted": False, "reason": "stale"}
+            path = mgr.selected_path
+        reply = mgr.open_original(path)
+        return {"accepted": reply["accepted"], "reason": reply["reason"]}
+
+    def _reselect(self, body: dict | None) -> dict:
+        job = body.get("job") if body is not None else None
+        if not _is_int(job):
+            return {"accepted": False, "reason": BAD_REQUEST}
+        mgr = self.manager
+        with mgr.lock:
+            if mgr.state != STATE_R:
+                return {"accepted": False, "reason": "state"}
+            rec = mgr.current
+            if rec is None or job != rec.job:
+                return {"accepted": False, "reason": "stale"}
+            if mgr.current_kind() != KIND_ORIGINAL:
+                return {"accepted": False, "reason": "not_original"}
+            path = mgr.selected_path
+            if path is None:
+                return {"accepted": False, "reason": "state"}
+        reply = mgr.select(path)
+        return {"accepted": reply["accepted"], "reason": reply["reason"]}
 
     def _export_post(self, route: str, body: dict) -> tuple[bool, str | None]:
         """書き出しの 4 経路。呼ぶのは `ExportManager` の入口だけ（口に聞くのも、値の検査も、そちらが行う）。戻り値 (受けたか, 断る理由)。"""
@@ -550,10 +760,571 @@ class AppServer:
         if route == ROUTE_EXPORT_PICK:
             return ex.pick(body.get("job"), body.get("format"))
         if route == ROUTE_EXPORT_START:
-            return ex.start(body.get("job"), body.get("format"), body.get("mix"))
+            if body.get("range") is None:   # 範囲なし（省く・null）は、今までと同じ呼び方（3 つの引数）
+                return ex.start(body.get("job"), body.get("format"), body.get("mix"))
+            return ex.start(body.get("job"), body.get("format"), body.get("mix"), body["range"])
         if route == ROUTE_EXPORT_REVEAL:
             return ex.reveal(body.get("job"))  # 開く相手は、書き出しの管理が覚えているパスだけ（中身のパスの文字は読まない）
         return ex.cancel(), None  # ROUTE_EXPORT_CANCEL
+
+    # ------------------------------------------------------------------ 分離済みの曲の一覧（P2-6a）
+    def _library_reply(self) -> dict:
+        """`GET api/library` の返事。まず名前だけの一覧（覚えているタグだけ使う。ffmpeg を待たない）を返し、
+        まだ読んでいない曲名は後ろの係が 1 曲ずつ読む。`tags_pending` は「曲名がこの後に替わりうる」。例外は外へ出さない。"""
+        with self._tags_lock:   # 一覧を作り始める前に、係が動いていたか（作っている間に終わると、この返事の曲名は古いかもしれない）
+            reading = self._tags_thread is not None and self._tags_thread.is_alive()
+        try:
+            listing = self.library.list_songs(read_tags=False)
+        except Exception as e:  # noqa: BLE001  一覧が出せなくても、起動も曲を開く道も止めない
+            self.manager.log.write("library_list_failed", error=repr(e))
+            return {"items": [], "count": 0, "total_bytes": 0, "warn_bytes": 0, "warn": False,
+                    "tags_pending": False, "failed": True}
+        listing["tags_pending"] = self._kick_tag_read(listing.pop("unread_tags")) or reading
+        listing["failed"] = False
+        return listing
+
+    def _kick_tag_read(self, unread: list[tuple]) -> bool:
+        """読んでいない曲名があり、係が動いていなければ、後ろの係を 1 本起こす。曲名が後で替わりうる間は真。
+        一度始めた曲のファイルは、もう起こし直さない（取るたびに係が増えない・終わった後に読む物が無ければ偽に戻る）。
+        ファイルが書き換えられたら（大きさか更新の時刻が替わる）、別の物として読み直す。"""
+        with self._tags_lock:
+            alive = self._tags_thread is not None and self._tags_thread.is_alive()
+            fresh = [key for key in unread if key not in self._tags_tried]
+            if fresh and not alive:
+                self._tags_tried.update(fresh)
+                self._tags_thread = threading.Thread(target=self._read_tags, daemon=True, name="library-tags")
+                self._tags_thread.start()
+                return True
+            return alive or bool(fresh)
+
+    def _read_tags(self) -> None:
+        try:
+            self.library.refresh_tags()
+        except Exception as e:  # noqa: BLE001  読めなくても、曲名はファイルの名前のまま出る
+            self.manager.log.write("library_tags_failed", error=repr(e))
+
+    def _library_open(self, body: dict) -> dict:
+        """一覧から開く。受けるのは名前だけ。分離は起こさない（親の `open_cached` が決める）。"""
+        if "name" not in body:
+            return {"accepted": False, "reason": BAD_REQUEST}
+        res = self.manager.open_cached(body.get("name"))
+        if res.get("accepted"):
+            self._note_library_song(body.get("name"))
+        return {"accepted": bool(res.get("accepted")), "reason": res.get("reason")}
+
+    def _library_delete(self, body: dict) -> dict:
+        """1 件の分離結果を消す。受けるのは名前（id）と指紋（key）だけ（パス・ほかの項目は読まない）。
+        親の状態の確かめと消すは、錠の中で一緒に行う（取ってから消すまでの間に状態が動かないように）。
+        形の正しい頼みは、消す処理が例外で抜けた時も含めて、処理の後に列の変更の番号を進める。"""
+        if "id" not in body or "key" not in body:
+            return {"accepted": False, "reason": BAD_REQUEST}
+        cache_id, key = body["id"], body["key"]
+        valid = (isinstance(cache_id, str) and normalize_library_key(cache_id) == cache_id
+                 and (key is None or normalize_library_key(key) is not None))
+        try:
+            return self._library_delete_locked(body)
+        finally:
+            if valid:
+                self._advance_playlist_seq()
+
+    def _library_delete_locked(self, body: dict) -> dict:
+        mgr = self.manager
+        with mgr.lock:
+            res = self.library.delete(body.get("id"), body.get("key"), **mgr.delete_guard())
+        if res.get("ok"):
+            return {"accepted": True, "reason": None, "bytes": res.get("bytes"), "files": res.get("files")}
+        reply: dict[str, Any] = {"accepted": False, "reason": res.get("reason")}
+        if "left" in res:
+            reply["deleted"] = res.get("deleted")   # 途中で止まった時の、消せた数
+            reply["left"] = res["left"]   # 消す予定だったのに消していない名前（ファイルの名前だけ。パスは返さない）
+        return reply
+
+    def _library_post(self, route: str, body: dict | None) -> dict:
+        if body is None:
+            self.manager.log.write("server_post_refused", route=route, reason="bad_body")
+            return {"accepted": False, "reason": BAD_REQUEST}
+        return self._library_open(body) if route == ROUTE_LIBRARY_OPEN else self._library_delete(body)
+
+    def _playlist_reply(self) -> dict:
+        with self._playlist_lock:
+            reply = {"rev": self._playlist_rev, "max": self.playlist.max_items, "failed": False, "items": []}
+            try:
+                items = self.playlist.items()
+                # 曲名を読む係（ffmpeg）は起こさない: 引数を省いた既定が read_tags=False（一覧の経路の呼び出しと、字面を分けてある。
+                # tests/test_server_library.py の変異が、一覧の経路の 1 か所だけを替えるため）
+                listing = self.library.list_songs()
+                ready = {row["key"] for row in listing["items"] if row["valid"]}
+                mgr = self.manager
+                with mgr.lock:
+                    state = mgr.state
+                    job = mgr.current.job if mgr.current is not None else None
+                current_key = self._memory_key(state, job)
+                reply["items"] = [
+                    {"key": item["key"], "title": item["title"],
+                     "status": "ready" if item["key"] in ready else self._playlist_source_status(item["path"]),
+                     "current": item["key"] == current_key}
+                    for item in items
+                ]
+            except Exception as e:
+                self.manager.log.write("server_error", route="playlist", error=repr(e))
+                reply["failed"] = True
+        return reply
+
+    @staticmethod
+    def _playlist_source_status(path: str) -> str:
+        try:
+            return "needs_split" if Path(path).is_file() else "missing"
+        except Exception:
+            return "missing"
+
+    def _playlist_parent(self) -> tuple[str, int | None]:
+        mgr = self.manager
+        with mgr.lock:
+            current = mgr.current
+            return mgr.state, current.job if mgr.state == STATE_R and current is not None else None
+
+    def _playlist_nav(self) -> dict:
+        with self._playlist_lock:
+            reply = {"rev": self._playlist_rev, "failed": False,
+                     "nav": {mode: dict.fromkeys(PLAYLIST_DIRECTIONS, False) for mode in MODES}}
+            try:
+                state, job = self._playlist_parent()
+                if state in PLAYLIST_OPEN_STATES:
+                    current_key = self._memory_key(state, job) if state == STATE_R else None
+                    keys = [item["key"] for item in self.playlist.items()]
+                    reply["nav"] = {
+                        mode: {direction: self.play_order.peek(keys, current_key, direction, mode)
+                               for direction in PLAYLIST_DIRECTIONS}
+                        for mode in MODES
+                    }
+            except Exception as e:
+                self.manager.log.write("server_error", route="playlist_nav", error=repr(e))
+                reply["failed"] = True
+            return reply
+
+    def _open_playlist_item(self, item: dict) -> dict:
+        # 一覧の順で最初に見つかった有効な結果を使う。開く間は列も親も施錠しない。
+        for row in self.library.list_songs()["items"]:
+            if row["valid"] and row["key"] == item["key"]:
+                result = self.manager.open_cached(row["id"])
+                break
+        else:
+            path = item["path"]
+            if self._playlist_source_status(path) == "missing":
+                return {"accepted": False, "reason": "missing"}
+            result = self.manager.open_original(path)
+        return {"accepted": result["accepted"], "reason": result["reason"]}
+
+    def _advance_playlist_seq(self) -> None:
+        # go と delete は別の錠で動く。番号の加算だけを直列にする。
+        with self._state_lock:
+            self._playlist_seq += 1
+
+    def _publish_playlist(self, rev_step: int) -> None:
+        """呼び出し元が列の錠を持つ。いまの列の写しと版を、まとめて公開する。"""
+        try:
+            items = self.playlist.items()
+        except Exception as e:  # noqa: BLE001  列は変わっているので、版は進める（写しは古いまま）
+            self.manager.log.write("server_error", route="playlist", error=repr(e))
+            items = None
+        with self._state_lock:
+            if items is not None:
+                self._shown_items = items
+            self._playlist_rev += rev_step
+
+    def _playlist_go(self, body: dict | None) -> dict:
+        reply = {"accepted": False, "reason": BAD_REQUEST, "action": None, "key": None}
+        if (not isinstance(body, dict) or body.get("dir") not in PLAYLIST_DIRECTIONS
+                or body.get("from") not in ("ended", "button") or "job" not in body
+                or (body["job"] is not None and not _is_int(body["job"])) or "mode" not in body):
+            return reply
+
+        # 列から曲を開く頼みは、状態の確かめから開き終わるまでを、1 つずつ通す（_playlist_open_lock）。
+        # 同じ「次へ」がほぼ同時に 2 つ届いても、2 つ目は、1 つ目が開いた後の状態（D か、別のジョブ）を見て断られる。
+        # これが無いと、2 つとも古いジョブで確かめを通り、2 つ目が別の曲を決めて開く（頼んでいない曲が開く）
+        with self._playlist_open_lock:
+            state, job = self._playlist_parent()
+            if state not in PLAYLIST_OPEN_STATES:
+                return dict(reply, reason="state")
+            if body["job"] != job or (state == STATE_R and job is None):
+                return dict(reply, reason="job_mismatch")
+            current_key = self._memory_key(state, job) if state == STATE_R else None
+            decide_started = False
+            try:
+                with self._playlist_lock:
+                    items = {item["key"]: item for item in self.playlist.items()}
+                    keys = list(items)
+                    decide_started = True
+                    decision = self.play_order.decide(keys, current_key, body["dir"], body["from"], body["mode"])
+                action = decision["action"]
+                if action == "stop":
+                    return dict(reply, reason="end", action=action)
+                if action == "same":
+                    return dict(reply, accepted=True, reason=None, action=action, key=current_key)
+                key = decision["key"]
+                opened = self._open_playlist_item(items[key])
+                return dict(opened, action="open" if opened["accepted"] else "stop", key=key)
+            finally:
+                if decide_started:
+                    self._advance_playlist_seq()
+
+    def _playlist_select(self, body: dict | None) -> dict:
+        if not isinstance(body, dict) or "key" not in body:
+            return {"accepted": False, "reason": BAD_REQUEST}
+        with self._playlist_open_lock:   # 「次へ・前へ」と同じ錠（開いている最中の頼みと、順に通す）
+            state, _ = self._playlist_parent()
+            if state not in PLAYLIST_OPEN_STATES:
+                return {"accepted": False, "reason": "state"}
+            key = body["key"]
+            with self._playlist_lock:
+                item = next((row for row in self.playlist.items() if row["key"] == key), None)
+            if item is None:
+                return {"accepted": False, "reason": "not_found"}
+            return self._open_playlist_item(item)
+
+    def _playlist_add(self, cache_id: object, key: object) -> dict:
+        found = self._library_entry(cache_id, key)
+        return self.playlist.add(*found["entry"]) if found["ok"] else found
+
+    def _library_entry(self, cache_id: object, key: object, *, check_key: bool = True) -> dict:
+        """分離済みの 1 件から、列に足す (鍵, パス, 題) を作る。"""
+        if not isinstance(cache_id, str):
+            return {"ok": False, "reason": "not_found"}
+        listing = self.library.list_songs()   # 既定が read_tags=False（上の _playlist_reply の注釈と同じ理由で、引数を省く）
+        row = next((row for row in listing["items"] if row["id"] == cache_id), None)
+        if row is None:
+            return {"ok": False, "reason": "not_found"}
+        if not check_key:
+            key = row["key"]
+        elif not isinstance(key, str) or normalize_key(key) is None or row["key"] != key:
+            return {"ok": False, "reason": "key_mismatch"}
+        if not row["valid"]:
+            return {"ok": False, "reason": "invalid"}
+        root = self.library.cache_root
+        path = _meta_source_path(_read_meta(root / row["id"])) if root is not None else None
+        if path is None:
+            return {"ok": False, "reason": "invalid"}
+        title = row.get("title")
+        return {"ok": True, "entry": (key, path, "" if title is None else title)}
+
+    # ------------------------------------------------------------------ 右の画面で開いた曲を、列の末尾に足す
+    def note_song(self, path: str | Path) -> None:
+        """開いた曲を列へ足すように頼む。指紋の計算は後ろの係がするので、すぐ戻る。例外は外へ出さない。"""
+        def resolve() -> dict:
+            source = stemset.describe_source(path)
+            return {"ok": True, "entry": (source["sha256"], source["path"], Path(path).stem)}
+
+        self._queue_auto_add(resolve)
+
+    def _note_library_song(self, cache_id: object) -> None:
+        self._queue_auto_add(lambda: self._library_entry(cache_id, None, check_key=False))
+
+    def _queue_auto_add(self, resolve: Callable[[], dict]) -> None:
+        try:
+            with self._auto_lock:
+                if self._auto_stopped:
+                    return
+                self._auto_queue.append((self._auto_epoch, resolve))
+                if self._auto_thread is None:
+                    thread = threading.Thread(target=self._run_auto_add, daemon=True, name="playlist-auto-add")
+                    thread.start()
+                    self._auto_thread = thread
+        except Exception as e:  # noqa: BLE001  足せなくても、曲は開く
+            self._log_auto_skip(f"{type(e).__name__}: {e}")
+
+    def _run_auto_add(self) -> None:
+        while True:
+            with self._auto_lock:
+                if not self._auto_queue:
+                    self._auto_thread = None
+                    return
+                epoch, resolve = self._auto_queue.popleft()
+            try:
+                self._auto_add(epoch, resolve)
+            except Exception as e:  # noqa: BLE001  指紋が読めないなど。次の曲へ進む
+                self._log_auto_skip("unreadable" if isinstance(e, OSError) else f"{type(e).__name__}: {e}")
+
+    def _auto_add(self, epoch: int, resolve: Callable[[], dict]) -> None:
+        found = resolve()   # 錠を持たずに調べる
+        if not found["ok"]:
+            self._log_auto_skip(found["reason"])
+            return
+        with self._playlist_lock:
+            if epoch != self._auto_epoch:
+                return
+            result = self.playlist.add(*found["entry"])
+            if result["ok"]:
+                self._publish_playlist(1)
+        if not result["ok"] and result["reason"] != "duplicate":
+            self._log_auto_skip(result["reason"])
+
+    def _log_auto_skip(self, reason: str) -> None:
+        try:
+            self.manager.log.write("playlist_auto_add_skipped", reason=reason)
+        except Exception:  # noqa: BLE001
+            pass
+
+    # ------------------------------------------------------------------ 名前を付けた一覧（保存・開く）
+    def _list_start_dir(self) -> Path:
+        if self._list_dir is not None:
+            return self._list_dir
+        folder = list_folder()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:  # 作れなくても、窓は出す
+            self.manager.log.write("playlist_folder_failed", error=f"{type(e).__name__}: {e}")
+        return folder
+
+    def _list_operation(self, op: str, action: Callable[[Callable[..., dict]], dict]) -> dict:
+        """選ぶ窓の錠の中で action(finish) を行う。finish(返事, 結び付き) は、結び付き・列の写し・版・直近の結果（last）を
+        まとめて公開して、錠を放す。受かった時（結び付きを渡す時）は、列の錠を持ったまま呼ぶ。"""
+        outcome = {"accepted": False, "reason": None, "name": None}
+        if not self._playlist_pick_lock.acquire(blocking=False):
+            return {**outcome, "reason": "busy"}
+        finished = False
+
+        def finish(reply: dict, bound: tuple[Path, list[dict], str | None] | None = None) -> dict:
+            nonlocal finished
+            previous = self._list_last
+            last = {"n": previous["n"] + 1 if previous else 1, "op": op,
+                    "accepted": reply["accepted"], "reason": reply["reason"]}
+            with self._state_lock:
+                if bound is not None:
+                    self._list_file = bound
+                    self._shown_items = bound[1]
+                    self._playlist_rev += 1
+                self._list_last = last
+                self._playlist_pick_lock.release()
+            finished = True
+            return reply
+
+        try:
+            return action(finish)
+        finally:
+            if not finished:  # 思わぬ例外。結果を控えて、錠を放す
+                finish(outcome)
+
+    def _call_list_dialog(self, dialog: Callable[..., str | None], *args: str) -> tuple[str | None, str | None]:
+        """窓を出す。返すのは (選ばれたパス, 断る理由)。窓が出せなくても例外は外へ出さない。"""
+        try:
+            chosen = dialog(*args)
+        except Exception as e:  # noqa: BLE001
+            self.manager.log.write("playlist_dialog_failed", error=f"{type(e).__name__}: {e}")
+            return None, "no_dialog"
+        return (chosen, None) if chosen else (None, "dialog_cancelled")
+
+    def _ask_save_path(self, dialog: Callable[[str, str], str | None], suggested: str,
+                       start_dir: Path | None = None) -> tuple[Path | None, bool, str | None]:
+        """保存先を選ばせる。返すのは (パス, 窓が返した時に在ったか, 断る理由)。在った物は、置き換える確かめを窓が済ませている。
+        拡張子を足した名前に既にファイルが在る時は、その確かめが済んでいないので、書かずに、その名前を入れた窓をもう一度出す。"""
+        start = str(start_dir if start_dir is not None else self._list_start_dir())
+        suffix = list_suffix()
+        while True:
+            chosen, reason = self._call_list_dialog(dialog, suggested, start)
+            if reason is not None:
+                return None, False, reason
+            path = Path(chosen)
+            if path.suffix.lower() == suffix.lower():
+                return path, os.path.lexists(path), None
+            try:
+                path = path.with_name(path.name + suffix)
+            except ValueError as e:  # フォルダの根などは、名前にできない
+                self.manager.log.write("playlist_save_failed", error=f"{type(e).__name__}: {e}")
+                return None, False, "write_failed"
+            if not os.path.lexists(path):
+                return path, False, None
+            suggested, start = path.name, str(path.parent)
+
+    def _playlist_save(self, body: dict | None) -> dict:
+        refused = {"accepted": False, "reason": None, "name": None}
+        if not isinstance(body, dict) or not isinstance(body.get("as"), bool):
+            return {**refused, "reason": BAD_REQUEST}
+        with self._playlist_lock:
+            if not self.playlist.items():
+                return {**refused, "reason": "empty"}
+        save_as, dialog = body["as"], self._list_save_dialog
+        if dialog is None and (save_as or self._list_file is None):
+            return {**refused, "reason": "no_dialog"}
+
+        def action(finish: Callable[..., dict]) -> dict:
+            bound = self._list_file
+            # overwrite: 真は置き換える・偽は在れば置き換えない・None は窓で書く先を決める
+            silent = bound is not None and not save_as
+            path, overwrite, start = None, None, None
+            if silent:
+                path, start = bound[0], bound[0].parent
+                suggested = path.stem
+                if not os.path.lexists(path):
+                    overwrite = False
+                elif bound[2] is not None and file_digest(path) == bound[2]:
+                    overwrite = True
+            else:
+                suggested = bound[0].stem if bound is not None else f"{SUGGESTED_LIST_NAME} {date.today()}"
+            while True:
+                if overwrite is None:
+                    if dialog is None:
+                        return finish({**refused, "reason": "no_dialog"})
+                    path, overwrite, reason = self._ask_save_path(dialog, suggested, start)
+                    if reason is not None:
+                        return finish({**refused, "reason": reason})
+                    silent = False
+                with self._playlist_lock:
+                    items = self.playlist.items()
+                    if not items:
+                        return finish({**refused, "reason": "empty"})
+                    try:
+                        digest = write_list(path, path.stem, items, exclusive=not overwrite)
+                    except Exception as e:  # noqa: BLE001
+                        if overwrite or not isinstance(e, FileExistsError):
+                            self.manager.log.write("playlist_save_failed", error=f"{type(e).__name__}: {e}")
+                            return finish({**refused, "reason": "write_failed"})
+                        # 置き換えない書き方の時に、確かめてから書くまでの間に現れた。列の錠を放して、窓で聞く
+                        suggested, start, overwrite = path.stem if silent else path.name, path.parent, None
+                    else:
+                        self._list_dir = path.parent
+                        return finish({"accepted": True, "reason": None, "name": path.stem}, (path, items, digest))
+
+        return self._list_operation("save", action)
+
+    def _playlist_open(self, body: dict | None) -> dict:
+        refused = {"accepted": False, "reason": None, "name": None}
+        answer = body.get("discard_keys") if isinstance(body, dict) else None
+        if not isinstance(body, dict) or not (
+                answer is None or (isinstance(answer, list) and all(isinstance(key, str) for key in answer))):
+            return {**refused, "reason": BAD_REQUEST}
+        dialog = self._list_open_dialog
+        if dialog is None:
+            return {**refused, "reason": "no_dialog"}
+
+        def unsaved() -> bool:
+            """呼び出し元が列の錠を持つ。保存していない並びがあり、この並びを捨ててよいとは答えられていないか。"""
+            items, bound = self.playlist.items(), self._list_file
+            dirty = bound is None or items != bound[1]
+            return bool(items) and dirty and answer != [item["key"] for item in items]
+
+        def action(finish: Callable[..., dict]) -> dict:
+            with self._playlist_lock:
+                if unsaved():   # 窓を出す前に断る
+                    return finish({**refused, "reason": "unsaved"})
+            chosen, reason = self._call_list_dialog(dialog, str(self._list_start_dir()))
+            if reason is not None:
+                return finish({**refused, "reason": reason})
+            path = Path(chosen)
+            try:
+                items, digest = read_list(path, self.playlist.max_items)
+            except Exception:  # noqa: BLE001  読めない・壊れている
+                items, digest = [], None
+            if not items:
+                return finish({**refused, "reason": "bad_file"})
+            with self._playlist_lock:
+                if unsaved():   # 窓が出ている間に、列が変わった
+                    return finish({**refused, "reason": "unsaved"})
+                result = self.playlist.replace(items)
+                if not result["ok"]:
+                    return finish({**refused, "reason": result["reason"]})
+                self.play_order.reset()
+                self._list_dir = path.parent
+                return finish({"accepted": True, "reason": None, "name": path.stem}, (path, items, digest))
+
+        return self._list_operation("open", action)
+
+    def _playlist_post(self, route: str, body: dict | None) -> dict:
+        if route == ROUTE_PLAYLIST_GO:
+            return self._playlist_go(body)
+        if route == ROUTE_PLAYLIST_SELECT:
+            return self._playlist_select(body)
+        if route == ROUTE_PLAYLIST_PICK:
+            return self._playlist_pick(body)
+        if route == ROUTE_PLAYLIST_SAVE:
+            return self._playlist_save(body)
+        if route == ROUTE_PLAYLIST_OPEN:
+            return self._playlist_open(body)
+        required = {
+            ROUTE_PLAYLIST_ADD: ("id", "key"),
+            ROUTE_PLAYLIST_REMOVE: ("key",),
+            ROUTE_PLAYLIST_MOVE: ("key", "to"),
+        }[route]
+        if not isinstance(body, dict) or any(field not in body for field in required):
+            return {"accepted": False, "reason": BAD_REQUEST}
+        with self._playlist_lock:
+            # 「列が実際に変わるか」は、保存の前に読んだ並びで決める（保存が済んだ後に、もう一度読んで比べない:
+            # 保存の後の読みが失敗すると、列は変わったのに 500 を返し、版の番号も進まない。
+            # 公開する写しの読み直しは _publish_playlist の中で、失敗しても版は進める）
+            if route == ROUTE_PLAYLIST_ADD:
+                result = self._playlist_add(body["id"], body["key"])
+                changed = True          # 足せた時は、必ず末尾に 1 つ増える
+            elif route == ROUTE_PLAYLIST_REMOVE:
+                result = self.playlist.remove(body["key"])
+                changed = True          # 外せた時は、必ず 1 つ減る
+            else:
+                before = [item["key"] for item in self.playlist.items()]
+                result = self.playlist.move(body["key"], body["to"])
+                # 動かせた時（鍵は列に在り、to は範囲の中の整数）。同じ位置なら、並びは変わらない
+                changed = body["key"] in before and before.index(body["key"]) != body["to"]
+            if result["ok"]:
+                self._publish_playlist(1 if changed else 0)
+            return {"accepted": result["ok"], "reason": result["reason"]}
+
+    def _playlist_pick(self, body: dict | None) -> dict:
+        reply = dict(accepted=False, reason=None, added=0, duplicate=0,
+                     unsupported=0, unreadable=0, full=0, over_batch=0)
+        picker = self._multi_picker
+        if not isinstance(body, dict):
+            return {**reply, "reason": BAD_REQUEST}
+        if picker is None:
+            return {**reply, "reason": "no_dialog"}
+        if not self._playlist_pick_lock.acquire(blocking=False):
+            return {**reply, "reason": "busy"}
+        outcome = reply   # 途中で例外になった時は、そこまでに数えた reply（accepted 偽・reason なし）を控える
+        try:
+            paths = picker()
+            if not paths:
+                outcome = {**reply, "reason": "dialog_cancelled"}
+                return outcome
+            cfg = config.load()
+            batch_max = cfg["app"]["playlist_add_batch_max"]
+            formats = {suffix.lower() for suffix in cfg["decode"]["formats"]}
+            for index, selected in enumerate(paths):
+                if index >= batch_max:
+                    reply["over_batch"] = len(paths) - index
+                    break
+                path = Path(selected)
+                if path.suffix.lower() not in formats or not path.is_file():
+                    reply["unsupported"] += 1
+                    continue
+                try:
+                    source = stemset.describe_source(path)
+                except Exception:  # noqa: BLE001  指紋の読み取りに失敗しても次の曲へ進む
+                    reply["unreadable"] += 1
+                    continue
+                with self._playlist_lock:
+                    result = self.playlist.add(source["sha256"], source["path"], path.stem)
+                    if result["ok"]:
+                        # 一曲目の保存と版の更新を同じ錠で守る。
+                        self._publish_playlist(1 if reply["added"] == 0 else 0)
+                        reply["added"] += 1
+                        continue
+                reason = result["reason"]
+                if reason in ("duplicate", "full"):
+                    reply[reason] += 1
+                else:
+                    outcome = {**reply, "reason": reason}
+                    return outcome
+            outcome = {**reply, "accepted": True}
+            return outcome
+        finally:
+            self._finish_playlist_pick(outcome)
+
+    def _finish_playlist_pick(self, outcome: dict) -> None:
+        """直近の結果と seq を公開して、選ぶ窓の錠を放す（まとめて 1 つの時点にする）。"""
+        previous = self._playlist_last_pick
+        last = {**outcome, "n": previous["n"] + 1 if previous else 1}
+        with self._state_lock:
+            self._playlist_last_pick = last
+            # rev は 1 曲目で 1 回しか増えないので、途中の列を取り込んだ芯が、残りの曲を知れるように seq を進める
+            if outcome["added"]:
+                self._playlist_seq += 1
+            self._playlist_pick_lock.release()
 
     # ------------------------------------------------------------------ HTTP
     def _make_handler(self) -> type[BaseHTTPRequestHandler]:
@@ -608,6 +1379,12 @@ class AppServer:
                 try:
                     if rest == ["api", "state"]:
                         return self._json(app._state_reply())
+                    if rest == ["api", "library"]:
+                        return self._json(app._library_reply())
+                    if rest == ["api", "playlist"]:
+                        return self._json(app._playlist_reply())
+                    if rest == ["api", "playlist_nav"]:
+                        return self._json(app._playlist_nav())
                     if len(rest) == 2 and rest[0] == "app":
                         path = app._web_file(rest[1])
                         if path is None:
@@ -647,13 +1424,28 @@ class AppServer:
                 raw = self._read_raw_body()
                 rest = self._route()
                 if rest is None or len(rest) != 2 or rest[0] != "api" or not (
-                        rest[1] in POST_ROUTES or rest[1] in EXPORT_POST_ROUTES
+                        rest[1] in POST_ROUTES or rest[1] in EXPORT_POST_ROUTES or rest[1] in MEMORY_POST_ROUTES
+                        or rest[1] in LIBRARY_POST_ROUTES or rest[1] in (ROUTE_PLAY_ORIGINAL, ROUTE_RESELECT)
+                        or rest[1] in PLAYLIST_POST_ROUTES
                         or (rest[1] == "selftest_report" and app.selftest is not None)):
                     return self._not_found()
                 route = rest[1]
                 body = self._parse_body(raw)
                 if route in EXPORT_POST_ROUTES:
                     return self._export_reply(route, body)
+                if (route in LIBRARY_POST_ROUTES or route in PLAYLIST_POST_ROUTES
+                        or route in (ROUTE_PLAY_ORIGINAL, ROUTE_RESELECT)):
+                    try:
+                        if route == ROUTE_PLAY_ORIGINAL:
+                            return self._json(app._play_original(body))
+                        if route == ROUTE_RESELECT:
+                            return self._json(app._reselect(body))
+                        if route in PLAYLIST_POST_ROUTES:
+                            return self._json(app._playlist_post(route, body))
+                        return self._json(app._library_post(route, body))
+                    except Exception as e:  # noqa: BLE001  配信の係を落とさない。原因は記録に残す
+                        app.manager.log.write("server_error", route=route, error=repr(e))
+                        return self._json({"accepted": False}, 500)
                 if body is None:
                     app.manager.log.write("server_post_refused", route=route, reason="bad_body")
                     return self._json({"accepted": False})

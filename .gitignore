@@ -12,6 +12,12 @@ __pycache__/
 _work/stems/
 _work/logs/
 settings.json
+memory.json
+memory.json.*.tmp
+playlist.json
+playlist.json.*.tmp
+playlists/
+_work/stems_cache/
 
 # exe にまとめた物と、その途中の物（tools の作る命令で作り直せる）
 dist/

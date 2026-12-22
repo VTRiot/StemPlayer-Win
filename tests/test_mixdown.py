@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -1206,3 +1207,194 @@ def test_mp3_is_not_placed_when_the_cleanup_did_not_finish_even_if_the_exit_code
         assert dest.read_bytes() == b"mp3-ish bytes"
     finally:
         release.set()
+
+
+# ---------------------------------------------------------------- P2-4 B1: 区間だけの書き出し（range / span）
+def _file_rate() -> int:
+    return config.load()["audio"]["sample_rate"]
+
+
+def _min_frames() -> int:
+    import math
+    return math.ceil(config.load()["web"]["section_min_sec"] * _file_rate())
+
+
+def _total_frames() -> int:
+    return int(round(support.tcfg()["export_signal_sec"] * _file_rate()))
+
+
+MIXES = {
+    "default": lambda: ms.spec(),
+    "changed": lambda: ms.spec({"vocals": 0.3, "drums": 0.8, "bass": 0.55}, {"other": True}, master=1.4),
+}
+
+
+def _span_placements() -> dict:
+    """b-1 の 4 つの置き方（区切り 20000 を基準にする）。"""
+    mn, total = _min_frames(), _total_frames()
+    return {
+        "across_block_boundary": (19000, 19000 + mn + 5000),
+        "from_the_head": (0, mn + 7),
+        "to_the_end": (total - mn - 3, total),
+        "shorter_than_a_block": (30000, 30000 + mn),   # block を 50000 にして、範囲が区切りより短くなるようにする（下の block）
+    }
+
+
+@pytest.mark.parametrize("mix_name", sorted(MIXES))
+@pytest.mark.parametrize("place", sorted(_span_placements()))
+def test_range_wav_is_the_same_samples_as_the_matching_part_of_the_whole_export(tmp_path, place, mix_name):
+    """b-1。区間だけの WAV は、同じ混ぜ方の全部の書き出しの A〜B と 1 サンプルも違わず、長さは B − A。
+    置き方 4 つ（区切りをまたぐ・区切りより短い・頭から・終わりまで）× 混ぜ方 2 つ（既定・割合/ミュート/全体を替えた）。"""
+    stems_dir = tmp_path / "stems"
+    ms.make_stems(stems_dir)
+    a, b = _span_placements()[place]
+    block = 50000 if place == "shorter_than_a_block" else 20000
+    cfg = ms.export_cfg(block_frames=block)
+    spec = MIXES[mix_name]()
+    full = _run(stems_dir, tmp_path / "full.wav", FORMAT_WAV, spec, config=cfg)
+    out = _run(stems_dir, tmp_path / "part.wav", FORMAT_WAV, spec, config=cfg,
+               span=mixdown.RangeSpec(a, b, _file_rate()))
+    whole, part = ms.read_wav(tmp_path / "full.wav"), ms.read_wav(tmp_path / "part.wav")
+    assert whole.shape[0] == full.frames == _total_frames()
+    assert out.frames == b - a == part.shape[0]
+    assert np.array_equal(part, whole[a:b])
+    assert out.rate == _file_rate()
+
+
+def test_range_progress_and_clipping_count_only_the_range(tmp_path):
+    """進み（done, total）は範囲の中だけ（total = B − A）。切り落としの数・最大の高さ・知らせも範囲の中だけで数える
+    （範囲の外にだけ大きな音が在っても、知らせない。中に在れば知らせる）。"""
+    stems_dir = tmp_path / "stems"
+    arrays = ms.make_stems(stems_dir)
+    a, b = 30000, 30000 + _min_frames() + 1000
+    arrays["bass"][5] = 8.0        # 範囲の外（前）
+    arrays["bass"][b + 10] = 8.0   # 範囲の外（後）
+    stemset.save_stems(stems_dir, arrays)
+    cfg = ms.export_cfg()
+    seen = []
+    out = _run(stems_dir, tmp_path / "o1.wav", FORMAT_WAV, config=cfg, span=mixdown.RangeSpec(a, b, _file_rate()),
+               on_progress=lambda d, n: seen.append((d, n)))
+    assert out.clipped is False and out.clipped_samples == 0 and out.peak <= 4 * support.tcfg()["export_stem_peak"] + 1e-6
+    assert seen[-1] == (b - a, b - a) and all(n == b - a for _, n in seen) and len(seen) > 1
+    arrays["bass"][a + 100] = 8.0  # 範囲の中
+    stemset.save_stems(stems_dir, arrays)
+    out2 = _run(stems_dir, tmp_path / "o2.wav", FORMAT_WAV, config=cfg, span=mixdown.RangeSpec(a, b, _file_rate()))
+    assert out2.clipped is True and out2.clipped_samples >= 1 and out2.peak > 4.0
+
+
+# B1-5 の決まり: 範囲を数えたサンプルレートがファイルと違う時は、直さずに断る。
+# 前は、両端を丸めてファイルのレートへ直していた。丸めた後の値だけを検査するので、曲の外にはみ出した範囲・短すぎる範囲が、丸めで通った。
+# 画面は、いつもファイルのレートで数える（ミキサーを、曲のレートで作る）ので、違うレートの範囲が届く事は無い。断る方が、検査が 1 つで済む。
+
+
+def _bad_range_cases() -> dict:
+    mn, total, fr = _min_frames(), _total_frames(), _file_rate()
+    return {
+        "negative_start": (-1, mn + 10, fr),
+        "end_beyond_the_song": (total - mn, total + 1, fr),
+        "end_equals_start": (1000, 1000, fr),
+        "end_before_start": (50000, 1000, fr),
+        "shorter_than_min_by_one": (1000, 1000 + mn - 1, fr),
+        # サンプルレートがファイルと違う範囲は、時間としては曲の中・最小の長さ以上でも、断る
+        "rate_double_but_valid_as_time": (20000 * 2, (20000 + mn + 321) * 2, fr * 2),
+        "rate_half_but_valid_as_time": (20000 // 2, (20000 + 2 * mn) // 2, fr // 2),
+        "rate_off_by_one": (20000, 20000 + mn + 321, fr + 1),
+        # 前の作りで、丸めで通っていた形（例の型）: 曲の外にはみ出す・短すぎる
+        "rate_double_end_just_beyond": (0, total * 2 + 1, fr * 2),
+        "rate_double_just_too_short": (0, mn * 2 - 1, fr * 2),
+    }
+
+
+@pytest.mark.parametrize("fmt", [FORMAT_WAV, FORMAT_MP3])
+@pytest.mark.parametrize("case", sorted(_bad_range_cases()))
+def test_bad_range_is_refused_without_creating_any_file(tmp_path, case, fmt):
+    """b-4。始め < 0・終わりが曲の外・終わり ≤ 始め・最小の長さより 1 フレーム短い、の全部で、ファイルも書きかけも作らず、
+    ffmpeg も起こさず、理由の符号は bad_range の 1 つ。"""
+    stems_dir = tmp_path / "stems"
+    ms.make_stems(stems_dir)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    rec = ms.RecordingPopen()
+    a, b, rate = _bad_range_cases()[case]
+    with pytest.raises(ExportError) as ei:
+        _run(stems_dir, out_dir / f"x.{fmt}", fmt, span=mixdown.RangeSpec(a, b, rate), popen=rec)
+    assert ei.value.code == mixdown.CODE_BAD_RANGE and ei.value.message
+    assert _entries(out_dir) == [] and rec.args is None and ms.ffmpeg_children() == []
+
+
+def test_range_exactly_the_min_length_and_the_whole_song_are_accepted(tmp_path):
+    """境目の対。長さがちょうど最小の長さ・曲の全部（0〜total）は受ける。"""
+    stems_dir = tmp_path / "stems"
+    ms.make_stems(stems_dir)
+    fr = _file_rate()
+    assert _run(stems_dir, tmp_path / "a.wav", FORMAT_WAV, span=mixdown.RangeSpec(7, 7 + _min_frames(), fr)).frames == _min_frames()
+    assert _run(stems_dir, tmp_path / "b.wav", FORMAT_WAV,
+                span=mixdown.RangeSpec(0, _total_frames(), fr)).frames == _total_frames()
+
+
+def test_range_with_a_bad_min_length_setting_is_bad_config_without_files(tmp_path):
+    """最小の長さの設定が数でない・0 以下なら、黙って別の範囲にせず bad_config（ファイルも作らない）。範囲なしの書き出しは設定を見ない。"""
+    stems_dir = tmp_path / "stems"
+    ms.make_stems(stems_dir)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    for bad in (0, -1, "0.5", True, float("nan")):
+        cfg = ms.export_cfg()
+        cfg["web"]["section_min_sec"] = bad
+        with pytest.raises(ExportError) as ei:
+            _run(stems_dir, out_dir / "x.wav", FORMAT_WAV, config=cfg, span=mixdown.RangeSpec(0, 40000, _file_rate()))
+        assert ei.value.code == CODE_BAD_CONFIG and _entries(out_dir) == [], bad
+    cfg = ms.export_cfg()
+    cfg["web"]["section_min_sec"] = 0
+    assert _run(stems_dir, out_dir / "y.wav", FORMAT_WAV, config=cfg).frames == _total_frames()
+
+
+@pytest.mark.parametrize("bad", [
+    None, [], 5, {}, {"start": 0, "end": 10}, {"start": 0, "end": 10, "rate": 44100, "x": 1},
+    {"start": 0.0, "end": 10, "rate": 44100}, {"start": 0, "end": "10", "rate": 44100}, {"start": True, "end": 10, "rate": 44100},
+    {"start": 0, "end": False, "rate": 44100}, {"start": 0, "end": 10, "rate": True}, {"start": 0, "end": 10, "rate": 0},
+    {"start": 0, "end": 10, "rate": -44100}, {"start": 0, "end": 10, "rate": None}, {"start": 0, "end": float("nan"), "rate": 44100},
+])
+def test_parse_range_refuses_a_malformed_shape(bad):
+    """b-4（形）。項目が足りない・多い・整数でない・真偽値・rate ≤ 0 は、MixError で断る。"""
+    with pytest.raises(MixError):
+        mixdown.parse_range(bad)
+
+
+def test_parse_range_accepts_the_exact_shape():
+    assert mixdown.parse_range({"start": 0, "end": 22050, "rate": 44100}) == mixdown.RangeSpec(0, 22050, 44100)
+
+
+@pytest.mark.parametrize("name, frames", [("min", None), ("mid", 66150)])
+def test_range_mp3_length_matches_the_range_within_the_existing_tolerance(tmp_path, name, frames):
+    """b-2。区間だけの MP3 を読み直した長さが (B − A) / rate と既存の許容（fmt_mp3_length_tolerance_sec）以内。
+    最小の長さ（0.5 秒）と中くらい（1.5 秒）の 2 本。MP3 の読み直しは既存の MP3 の試験と同じ（decode_audio）。"""
+    stems_dir = tmp_path / "stems"
+    ms.make_tone_stems(stems_dir)
+    n = _min_frames() if frames is None else frames
+    a = 12345
+    dest = tmp_path / f"r_{name}.mp3"
+    out = _run(stems_dir, dest, FORMAT_MP3, ms.spec({"vocals": 0.0}), span=mixdown.RangeSpec(a, a + n, _file_rate()))
+    ffmpeg = shutil.which(config.load()["decode"]["ffmpeg"])
+    r = decode._run_ffmpeg(decode.build_args(ffmpeg, dest), config.load()["decode"]["timeout_sec"])   # decode_audio は短すぎる曲を断るので、長さだけを直に測る
+    assert r.returncode == 0
+    got = len(r.stdout) // (4 * config.load()["audio"]["channels"])
+    assert out.frames == n
+    assert abs(got - n) / _file_rate() <= support.tcfg()["fmt_mp3_length_tolerance_sec"], (got, n)
+    assert _entries(tmp_path) == [dest.name, "stems"] and ms.ffmpeg_children() == []
+
+
+def test_range_mp3_encoder_receives_exactly_the_range_pcm(tmp_path):
+    """MP3 の ffmpeg の標準入力へ流す PCM は、全部を書き出した時の A〜B の部分そのもの（偽物の ffmpeg が受けた物をそのまま書く）。"""
+    stems_dir = tmp_path / "stems"
+    ms.make_stems(stems_dir)
+    echo = "import sys; open(sys.argv[1], 'wb').write(sys.stdin.buffer.read())"
+    a, n = 15000, _min_frames() + 99
+    full = tmp_path / "full.mp3"
+    _run(stems_dir, full, FORMAT_MP3, popen=ms.fake_popen(echo))
+    part = tmp_path / "part.mp3"
+    _run(stems_dir, part, FORMAT_MP3, popen=ms.fake_popen(echo), span=mixdown.RangeSpec(a, a + n, _file_rate()))
+    ch = config.load()["audio"]["channels"]
+    whole = np.frombuffer(full.read_bytes(), dtype="<f4").reshape(-1, ch)
+    got = np.frombuffer(part.read_bytes(), dtype="<f4").reshape(-1, ch)
+    assert got.shape[0] == n and np.array_equal(got, whole[a:a + n])

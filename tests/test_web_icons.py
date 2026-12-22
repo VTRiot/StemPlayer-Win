@@ -24,6 +24,7 @@ NO_ICON = {
     "mute-other": "同上",
     "export-fmt-mp3": "書き出しの形式の切り替え。字が「MP3」の形式名で、選んだ形式は塗り（aria-pressed）で見える。絵を足すと形式名と押し合う",
     "export-fmt-wav": "同上",
+    "speed-reset": "再生の速さを元に戻すボタン。字が「100%」で、戻る先の値そのもの。絵を足すと、隣の今の値（%）の表示と紛れる",
 }
 SVG_NS = "http://www.w3.org/2000/svg"
 RESERVED_FOR_LATER = ("playlist", "save")
@@ -74,7 +75,8 @@ def test_every_button_has_an_icon_mark_except_the_listed_ones():
 def test_icon_check_fails_when_a_button_loses_its_mark_or_a_new_button_has_none():
     html = source_html()
     assert icon_problems(html) == []
-    no_pick = html.replace(' data-icon="folder-open"', "", 1)
+    pick = tag_of(html, "btn-pick")
+    no_pick = html.replace(pick, pick.replace(' data-icon="folder-open"', "", 1), 1)
     assert no_pick != html and any("btn-pick" in p for p in icon_problems(no_pick))
     added = html.replace("</footer>", '<button id="btn-new" type="button" class="btn">x</button></footer>', 1)
     assert any("btn-new" in p for p in icon_problems(added))
@@ -128,7 +130,7 @@ def test_export_icon_check_fails_when_the_save_mark_is_removed_from_the_export_b
     assert broken != html and any("btn-export" in p for p in icon_problems(broken))
 
 
-@pytest.mark.parametrize("name", ["folder-open", "swap", "split", "close", "play", "pause", "playlist", "save", "lock"])
+@pytest.mark.parametrize("name", ["folder-open", "swap", "split", "close", "play", "pause", "playlist", "save", "lock", "repeat", "flag", "section-clear", "plus", "up", "down", "prev", "next", "repeat-one", "shuffle"])
 def test_svg_files_are_self_contained(name):
     path = WEB / f"icon-{name}.svg"
     text = path.read_text(encoding="utf-8")
@@ -138,6 +140,19 @@ def test_svg_files_are_self_contained(name):
     tags = {el.tag.split("}")[1] for el in root.iter()}
     assert tags <= {"svg", "path", "circle", "rect", "line", "polyline", "polygon"}, tags
     assert not re.search(r"href|<script|<style|<image|<foreignObject|url\(", text)
+
+
+SECTION_BUTTON_ICONS = {"section-mark-a": "flag", "section-mark-b": "flag", "section-clear": "section-clear", "repeat-toggle": "repeat"}
+
+
+def test_section_and_repeat_controls_have_the_named_icons():
+    """P2-4 A4: 区間を置く 3 つのボタンと繰り返しのスイッチに、名指しの印が付き、style.css に絵の行が在る（付けない一覧 NO_ICON には載せていない）。"""
+    html = source_html()
+    rules = css_icon_rules(css_text())
+    for bid, icon in SECTION_BUTTON_ICONS.items():
+        tag = tag_of(html, bid)
+        assert tag.startswith("<button") and attr(tag, "data-icon") == icon, (bid, tag)
+        assert rules.get(icon) == f"icon-{icon}.svg" and bid not in NO_ICON, (bid, icon)
 
 
 def test_look_values_live_in_one_place_in_root():

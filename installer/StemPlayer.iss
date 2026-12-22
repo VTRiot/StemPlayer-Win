@@ -3,8 +3,9 @@
 ; Version: must match [window] version in config\default.toml (pass it with /DAppVersion).
 ; 日本語: 版は config\default.toml の [window] version と同じ値を /DAppVersion で渡す。
 
+; No default: a build without /DAppVersion stops, so that an old number is never shipped.
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #error AppVersion is not set. Pass /DAppVersion=<version> (the [window] version in config\default.toml).
 #endif
 #ifndef AppPublisher
   #define AppPublisher "VTRiot"
@@ -45,7 +46,7 @@ english.TaskGroupSetup=Setup:
 english.FetchingModel=Downloading the separation model data (about 84 MB). This can take a few minutes...
 english.FetchFailed=The model data could not be downloaded. StemPlayer is installed, but it cannot separate songs until the data is fetched.%n%nRun this once in PowerShell, in the install folder:%n  .\StemPlayer.exe --stemcore-child fetch-model | Write-Output%n%nDetails: %1
 english.NoFfmpeg=ffmpeg was not found on PATH. StemPlayer needs it to read songs. Install it (for example: winget install Gyan.FFmpeg) and open a new window. See Step 2 in the README.
-english.UninstallKeeps=StemPlayer was removed. Your separated songs and logs (%1) and the downloaded model data were kept. Delete them yourself if you no longer need them.
+english.UninstallKeeps=StemPlayer was removed. Your separated songs and logs, the song lists saved in the default location, the remembered volume and position, and your settings (all under %1), and the downloaded model data were kept. Delete them yourself if you no longer need them. Deleting that folder also deletes the saved song lists, the remembered volume and position, and the settings.
 english.FolderPageTitle=Default folders
 english.FolderPageDesc=Where should StemPlayer start when it asks you for a song or a place to save?
 english.FolderPageSub=Choose the folder that holds your songs and the folder you want exported files to start in. You can run this installer again later to change them.
@@ -57,7 +58,7 @@ japanese.TaskGroupSetup=設定:
 japanese.FetchingModel=分離に使うモデルのデータを取っています（約 84 MB）。数分かかることがあります...
 japanese.FetchFailed=モデルのデータを取れませんでした。StemPlayer は入りましたが、データを取るまでは曲を分けられません。%n%nインストール先のフォルダで、PowerShell から次を 1 回打ってください。%n  .\StemPlayer.exe --stemcore-child fetch-model | Write-Output%n%n詳細: %1
 japanese.NoFfmpeg=ffmpeg が PATH に見つかりません。StemPlayer が曲を読むのに要ります。入れてから（例: winget install Gyan.FFmpeg）、新しい窓を開いてください。README の手順 2 を見てください。
-japanese.UninstallKeeps=StemPlayer を消しました。分けた曲と記録（%1）、取ったモデルのデータは残してあります。要らなければ、自分で消してください。
+japanese.UninstallKeeps=StemPlayer を消しました。分けた曲と記録、既定の置き場に保存した曲の一覧、音量と位置の覚え、設定（どれも %1 の下）と、取ったモデルのデータは残してあります。要らなければ、自分で消してください。そのフォルダを消すと、保存した曲の一覧・音量と位置の覚え・設定も消えます。
 japanese.FolderPageTitle=既定のフォルダ
 japanese.FolderPageDesc=曲を選ぶ窓と、書き出しの保存の窓は、どのフォルダから始めますか。
 japanese.FolderPageSub=曲を置いているフォルダと、書き出したファイルを置きたいフォルダを選んでください。あとで変えたいときは、このインストーラーをもう一度実行してください。
@@ -72,9 +73,14 @@ Name: "fetchmodel"; Description: "{cm:TaskFetchModel}"; GroupDescription: "{cm:T
 [Files]
 Source: "..\dist\StemPlayer\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: recursesubdirs createallsubdirs ignoreversion
+; Development backups (*.bak*) that sit next to a license text are not installed.
+; setuptools is not part of the built app (tools\build_exe.py excludes it), so its license folder is not installed.
+Source: "..\licenses\*"; DestDir: "{app}\licenses"; Excludes: "*.bak*,\setuptools"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
+; The READMEs show these images by relative paths under docs/.
+Source: "..\docs\banner.png"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\docs\screen_*.png"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

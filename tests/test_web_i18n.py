@@ -32,6 +32,20 @@ REMOVED_SINCE_BASE = {
 }
 
 
+# 基準・直す前の版から、わざと字を替えた要素（場所 → (前の字, 今の字の辞書の鍵, 理由)）。比べる前に、基準の側の字を今の字に読み替える。
+# 場所と前の字の両方が合う物だけを読み替える（ほかの字が変わった時は、今までどおり落ちる）
+CHANGED_SINCE_BASE = {
+    f"html/body/section#screen-main/div.tracks/div.track/button#mute-{part}":
+        ("M", "page.mute_short", "ミュートのボタンの字を、記号 1 字から言葉にした（M の 1 字では、何のボタンか分からないため）")
+    for part in ("vocals", "drums", "bass", "other")
+}
+
+
+def _changed_text(where: str, text: str) -> str:
+    hit = CHANGED_SINCE_BASE.get(where)
+    return i18n.load_file("ja")[hit[1]] if hit and text == hit[0] else text
+
+
 def _removed(where: str) -> bool:
     return any(where == head or where.startswith(head + "/") for head in REMOVED_SINCE_BASE)
 
@@ -40,6 +54,14 @@ def _removed(where: str) -> bool:
 # 出した本文の側から、この場所の字と属性だけを抜いて比べる。ほかの字が増えた・減った・変わった時は、今までどおり落ちる。
 # 場所の頭の当て方は 3 つ: 頭そのもの（要素の字）・頭 + "/"（中の要素）・頭 + "@"（その要素の属性）。広い頭（header.top など）は置かない
 ADDED_SINCE_BASE = {
+    "html/body/section#screen-select/div#drop-zone/div.row/button#btn-play-original":
+        "未分離の曲を聞くボタン（P2-6b-0 D1）",
+    "html/body/section#screen-main/header.top/span#main-original-badge":
+        "未分離の曲の印「（分離していません）」（P2-6b-0 D1）",
+    "html/body/section#screen-main/div.original-actions/p#tracks-note":
+        "未分離の間の文（P2-6b-0 D1）",
+    "html/body/section#screen-main/div.original-actions/button#btn-split-now":
+        "未分離の曲から選ぶ画面へ戻るボタン［分離する］（P2-6b-0 D1）",
     "html/body/section#screen-main/header.top/span#export-lock":
         "書き出し（P2-2）: 口が閉じている時の鍵の印と「使えない」の文（B3b）",
     "html/body/section#screen-main/header.top/button#btn-export":
@@ -48,6 +70,26 @@ ADDED_SINCE_BASE = {
         "書き出し（P2-2）: 画面の中央の書き出しの窓。中の部品の全部（B3b）",
     "html/body/section#screen-select/div#drop-zone/div#select-busy":
         "選ぶ画面の「動いています」の印（返事を待つ間だけ出る）",
+    "html/body/section#screen-main/div.speed":
+        "再生の速さ（P2-3 U1）: メイン画面の速さのつまみの行。名前・つまみの読み上げ・いまの %・一言・100% に戻すボタン",
+    "html/body/section#screen-main/footer.transport/div.seek-row/div#section-marks":
+        "区間の印（P2-4 A4）: 再生位置のバーの上の札（A・B）と帯",
+    "html/body/section#screen-main/footer.transport/div#section-row":
+        "区間を置くボタン（P2-4 A4）: A を置く・B を置く・区間を消す・有効でない時の一言",
+    "html/body/section#screen-main/footer.transport/button#btn-prev":
+        "前の曲のボタン（P2-6b 段 4b）",
+    "html/body/section#screen-main/footer.transport/button#btn-next":
+        "次の曲のボタン（P2-6b 段 4b）",
+    "html/body/section#screen-main/footer.transport/div.repeat":
+        "1 曲の繰り返しのスイッチ（P2-4 A4）: 回る矢印・Repeat の字・入切のスイッチ・効かない時の一言",
+    "html/body/section#screen-select/div.row/button#btn-library-select":
+        "分離済みの曲の窓を開くボタン（P2-6a-4a。選ぶ画面）",
+    "html/body/section#screen-main/header.top/button#btn-library-main":
+        "分離済みの曲の窓を開くボタン（P2-6a-4a。メイン画面）",
+    "html/body/aside#side":
+        "左の柱の曲の一覧（P2-6b 段 4a）。見出し・文・ボタンの全部",
+    "html/body/div#library-dialog":
+        "分離済みの曲の窓（P2-6a-4a）。画面の中央の重ねる窓。中の部品の全部",
 }
 
 
@@ -68,21 +110,27 @@ STARTING_TEXT = "Starting StemPlayer…"
 ALLOWED_RAW_TEXTS = {
     ("html/head/title", "StemPlayer"): "窓の題・道具の名前（辞書に入れない。ja.toml の先頭に書いた「訳さない物」）",
     ("html/body/section#screen-connecting/img#splash-icon@alt", "StemPlayer"): "道具の名前の絵（同上）",
-    ("html/body/section#screen-main/div.tracks/div.track/button#mute-vocals", "M"): "ミュートの記号 1 字（言語に依らない。読み上げは aria-label の辞書の文）",
-    ("html/body/section#screen-main/div.tracks/div.track/button#mute-drums", "M"): "同上",
-    ("html/body/section#screen-main/div.tracks/div.track/button#mute-bass", "M"): "同上",
-    ("html/body/section#screen-main/div.tracks/div.track/button#mute-other", "M"): "同上",
     ("html/body/section#screen-main/div.tracks/div.track/span#gain-label-vocals", "100%"): "音量の数の初期の表示（ui.js が数で書き換える。文ではない）",
     ("html/body/section#screen-main/div.tracks/div.track/span#gain-label-drums", "100%"): "同上",
     ("html/body/section#screen-main/div.tracks/div.track/span#gain-label-bass", "100%"): "同上",
     ("html/body/section#screen-main/div.tracks/div.track/span#gain-label-other", "100%"): "同上",
     ("html/body/section#screen-main/div.master/span#gain-label-master", "100%"): "同上",
+    ("html/body/section#screen-main/div.speed/span#speed-label", "100%"): "速さの数の初期の表示（ui.js が数で書き換える。文ではない）",
     ("html/body/section#screen-main/footer.transport/div.seek-row/span#time-pos", "0:00"): "時間の数の初期の表示（ui.js が書き換える。文ではない）",
     ("html/body/section#screen-main/footer.transport/div.seek-row/span#time-dur", "0:00"): "同上",
 }
 
 
 # ---------------------------------------------------------------- 道具
+# 画面の骨組み（P2-6a-4a）で、5 つの画面を包んだ 2 つの div。場所の名前には入れない（入れると、今までの全部の場所の名前が変わる。
+# 場所の名前は、包む前と同じ形のまま比べる）。包んだ事そのもの（5 つの section が screens の中に在る）は、tests/web_js/test_ui_library.cjs が見る
+TRANSPARENT_WRAPPERS = ("div#app-body", "div#screens")
+
+
+def _path(parts: list[str]) -> str:
+    return "/".join(p for p in parts if p not in TRANSPARENT_WRAPPERS)
+
+
 class _Texts(HTMLParser):
     """物差し（（直す前の一覧を作った台本。公開版には無い） の html_texts）と同じ拾い方: 見える字と、aria-label・title・alt・placeholder・value の値。"""
 
@@ -105,7 +153,7 @@ class _Texts(HTMLParser):
         label = self._label(tag, a)
         for name in VISIBLE_ATTRS:
             if a.get(name) and (name != "value" or tag in ("button", "option")):
-                self.out.append({"where": f"{'/'.join(self.stack + [label])}@{name}", "text": a[name]})
+                self.out.append({"where": f"{_path(self.stack + [label])}@{name}", "text": a[name]})
         if tag in ("script", "style"):
             self.skip += 1
         if tag not in ("meta", "link", "input", "br", "img", "hr"):
@@ -120,7 +168,7 @@ class _Texts(HTMLParser):
     def handle_data(self, data):  # noqa: ANN001
         text = " ".join(data.split())
         if text and not self.skip:
-            self.out.append({"where": "/".join(self.stack), "text": text})
+            self.out.append({"where": _path(self.stack), "text": text})
 
 
 def visible_texts(html: str) -> list[dict]:
@@ -200,6 +248,8 @@ def test_served_index_visible_texts_are_the_same_as_before(real_index):
     assert len(expected) == 42
     kept = [e for e in expected if not _removed(e["where"])]
     assert len(kept) < len(expected), "REMOVED_SINCE_BASE の場所が、直す前の一覧に 1 つも無い（場所の書き間違い）"
+    assert sum(1 for e in kept if _changed_text(e["where"], e["text"]) != e["text"]) == len(CHANGED_SINCE_BASE), "CHANGED_SINCE_BASE の場所か前の字が、直す前の一覧と合わない"
+    kept = [{**e, "text": _changed_text(e["where"], e["text"])} for e in kept]
     assert _without_added(visible_texts(html), lambda e: e["where"]) == kept
 
 
@@ -563,7 +613,7 @@ class _Exact(HTMLParser):
     def handle_starttag(self, tag, attrs):  # noqa: ANN001
         a = dict(attrs)
         label = _Texts._label(tag, a)
-        where = "/".join(self.stack + [label])
+        where = _path(self.stack + [label])
         attr_marks = {n[len("data-i18n-"):]: v for n, v in attrs if n.startswith("data-i18n-")}
         for name in sorted(VISIBLE_ATTRS):
             if name in attr_marks:
@@ -575,7 +625,7 @@ class _Exact(HTMLParser):
         if tag not in VOID_TAGS:
             self.stack.append(label)
             if "data-i18n" in a:
-                self.mark = ["/".join(self.stack), a["data-i18n"], ""]
+                self.mark = [_path(self.stack), a["data-i18n"], ""]
 
     def handle_endtag(self, tag):  # noqa: ANN001
         if tag in ("script", "style"):
@@ -590,7 +640,7 @@ class _Exact(HTMLParser):
         if self.mark is not None:
             self.mark[2] += data
         elif not self.skip and data.strip():          # 要素の間だけの空白・改行は見ない（字を持つ物の前後の空白は、そのまま残す）
-            self.out.append(("text", "/".join(self.stack), data))
+            self.out.append(("text", _path(self.stack), data))
 
 
 def exact_entries(html: str) -> list[tuple]:
@@ -637,6 +687,7 @@ def test_served_index_texts_equal_the_base_commit_texts_for_each_element_and_att
     base = exact_entries(base_blob("app/web/index.html").decode("utf-8"))
     base_kept = [e for e in flatten(base) if not _removed(e[1])]
     assert len(base_kept) < len(flatten(base)), "REMOVED_SINCE_BASE の場所が、基準のコミットに 1 つも無い（場所の書き間違い）"
+    base_kept = [(e[0], e[1], _changed_text(e[1], e[2]), *e[3:]) if e[0] == "text" else e for e in base_kept]
     assert _without_added(flatten(got), lambda e: e[1]) == base_kept
     assert len([e for e in flatten(base) if e[0] == "attr"]) > 10, "属性の字が拾えている"
 
@@ -654,7 +705,25 @@ def test_added_since_base_covers_only_the_named_elements():
     # 抜き取りの確かめ: 名指しした要素の外に字が増えた物は、抜かれずに残る
     items = [{"where": f"{top}/button#btn-export", "text": "a"}, {"where": f"{top}/button#btn-new", "text": "b"},
              {"where": "html/body/div#export-dialog", "text": "c"}, {"where": f"{top}/span#export-lock", "text": "d"},
-             {"where": "html/body/section#screen-select/div#drop-zone/div#select-busy/p.sub", "text": "e"}]
+             {"where": "html/body/section#screen-select/div#drop-zone/div#select-busy/p.sub", "text": "e"},
+             {"where": "html/body/section#screen-main/div.speed/button#speed-reset", "text": "f"},
+             {"where": "html/body/section#screen-main/footer.transport/div.seek-row/div#section-marks/span#section-flag-a", "text": "g"},
+             {"where": "html/body/section#screen-main/footer.transport/div#section-row/button#section-clear", "text": "h"},
+             {"where": "html/body/section#screen-main/footer.transport/div.repeat/button#repeat-toggle/span.repeat-name", "text": "i"},
+             {"where": "html/body/section#screen-select/div.row/button#btn-library-select", "text": "j"},
+             {"where": "html/body/section#screen-main/header.top/button#btn-library-main", "text": "k"},
+             {"where": "html/body/div#library-dialog/div.modal-card/h2.modal-title", "text": "l"},
+             {"where": "html/body/section#screen-select/div#drop-zone/div.row/button#btn-play-original", "text": "m"},
+             {"where": "html/body/section#screen-main/header.top/span#main-original-badge", "text": "n"},
+             {"where": "html/body/section#screen-main/div.original-actions/p#tracks-note", "text": "o"},
+             {"where": "html/body/section#screen-main/div.original-actions/button#btn-split-now", "text": "p"},
+             {"where": "html/body/aside#side/button#playlist-pick", "text": "q"},
+             {"where": "html/body/section#screen-main/footer.transport/button#btn-prev", "text": "r"},
+             {"where": "html/body/section#screen-main/footer.transport/button#btn-next", "text": "s"}]
+    # 隣の要素（再生ボタン・バー）は、足した要素の頭に当たらない
+    assert not _added("html/body/section#screen-main/footer.transport/button#btn-play")
+    assert not _added("html/body/section#screen-main/footer.transport/div.seek-row/input#seek@aria-label")
+    assert _added("html/body/section#screen-main/div.speed@aria-label") and not _added("html/body/section#screen-main/div.speedx")
     assert [e["text"] for e in _without_added(items, lambda e: e["where"])] == ["b"]
 
 

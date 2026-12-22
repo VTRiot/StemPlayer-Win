@@ -12,13 +12,13 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 import mixdown_support as ms
+import node_guard
 import support
 from stemcore import config, mixdown
 
@@ -65,7 +65,7 @@ def js(node_exe):
     core_cfg = {k: w[k] for k in ("state_timeout_sec", "state_fail_limit", "post_timeout_sec", "poll_interval_sec",
                                   "gain_curve_power")}
     env = dict(os.environ, STEMPLAYER_CORE_CFG=json.dumps(core_cfg), STEMPLAYER_AMPS_CASES=json.dumps(CASES))
-    proc = subprocess.run([node_exe, str(JS_DIR / "print_core_amps.cjs")], capture_output=True, text=True,
+    proc = node_guard.run_node([node_exe, str(JS_DIR / "print_core_amps.cjs")], capture_output=True, text=True,
                           encoding="utf-8", env=env, timeout=support.tcfg()["web_node_timeout_sec"])
     assert proc.returncode == 0, proc.stderr[-2000:]
     return json.loads(proc.stdout)

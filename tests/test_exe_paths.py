@@ -97,7 +97,7 @@ def test_child_command_dev_is_python_dash_m(monkeypatch, tmp_path):
     """見る物: 凍っていない（開発）とき、今と同じ `[python, -m, stemcore.cli, separate, …]` と作業フォルダ REPO_ROOT。"""
     monkeypatch.delattr(sys, "frozen", raising=False)
     cmd = jobs.child_command(tmp_path / "a.mp3", tmp_path / "out", 3)
-    assert cmd == [sys.executable, "-m", "stemcore.cli", "separate", "--in", str(tmp_path / "a.mp3"),
+    assert cmd == [jobs.child_python()[0], "-m", "stemcore.cli", "separate", "--in", str(tmp_path / "a.mp3"),
                    "--out", str(tmp_path / "out"), "--job", "3"]
     assert jobs.child_cwd() == config.REPO_ROOT
 
@@ -160,8 +160,10 @@ DATA_ROOT_USES = {
     "stemcore/config.py": 1,   # 定義（環境変数の有無で決める。数えるのは実行行だけ）
     "stemcore/cli.py": 1,      # 予期しない失敗の記録
     "app/jobs.py": 5,          # configured_logs_dir・stems_root の既定・child_cwd（mkdir と return の 2 行）・済んだ結果の控えの既定（for_app）
-    "app/main.py": 1,          # 自己試験の結果の既定
+    "app/main.py": 2,          # 自己試験の結果の既定・二重の起動の持ち主の名前（書く根ごとに 1 つ）
     "app/settings.py": 1,      # 既定のフォルダの設定のファイル（settings.json）の置き場
+    "app/memory.py": 1,        # 音量と再生位置の覚え（memory.json）の置き場の既定（from_config）
+    "app/playlist.py": 1,      # 曲の列（playlist.json）の置き場の既定（from_config）
 }
 
 

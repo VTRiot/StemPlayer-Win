@@ -1,7 +1,7 @@
 // selftest.js - 窓の中の自己試験 S1-1〜S1-7（M4-B2a）と S2-1〜S2-3（M4-B2b）。
 //
 // 製品の loader.js・mixer.js をそのまま使い、ミキサーの出口に写し取りの部品（AudioWorklet）をつないで、出た音の数値を見る。
-// 音は出さない（写し取りの出力は無音のまま ctx.destination へつなぐだけ）。測り方は tools/probe_webview/web/probe.js（P2。22 項目が通った）と同じ。
+// 音は出さない（写し取りの出力は無音のまま ctx.destination へつなぐだけ）。測り方は P2（22 項目が通った）と同じ。
 //
 // 3 つの層（窓なしで試験できるように）:
 //   1. 純粋な判定（flatten・readSegments・judge*・aggregate）: 写し取った値から「合格／不合格／測れなかった」を決める。DOM も Web Audio も使わない
@@ -346,7 +346,7 @@
 
   function unmeasuredItem(id, why) { return { id, verdict: VERDICT.UNMEASURED, value: null, line: null, detail: why }; }
 
-  // 写し取りの部品の本体（AudioWorklet の中で動く文）。tools/probe_webview/web/capture.js と同じ。
+  // 写し取りの部品の本体（AudioWorklet の中で動く文）。
   // 窓では Blob にして読み込む（app/web に別のファイルを足さずに済ませる）。node の試験は、これを模型の中で動かす
   const CAPTURE_PROCESSOR_NAME = 'capture-processor';
   const CAPTURE_SOURCE = [

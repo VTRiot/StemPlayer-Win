@@ -6,7 +6,7 @@
 順 7（B・C・D・G）・順 8（分離の子・ffmpeg）・順 9（A・S・R で進む）。2 回目の比べ（世界を 1 か所変えた 7 通りで止まる事。値を 1 つずつ分けて見るのは fingerprint の単体の試験）・
 閉じた後（番号と開始時刻で見る・確かめられなければ終わっていない側・残った物）・起こした後（起こした番号の app_start の後ろに、別の起動・終了・エラーの行を挟まずに
 window_loaded。window_open は証拠にしない）。
-その上で、計画の状態の表の行（作れなかった・起こせない・窓が戻す物を断った後も命令は 0）、E11・E15（note）。閉じる前の判定で止まる場合（順 1 の 2 回目で相手が消えた・順 2〜8・
+その上で、状態の表の行（作れなかった・起こせない・窓が戻す物を断った後も命令は 0）、E11・E15（note）。閉じる前の判定で止まる場合（順 1 の 2 回目で相手が消えた・順 2〜8・
 2 回目の比べ）は、閉じる関数・作る関数・起こす関数が 1 つも呼ばれない事を見る。閉じた後に止まる場合（6 の閉じる試行・4 のビルド試行・7 の起動試行）は、それまでに呼ばれた順を見る。
 どれも、終了コードと SWAP_RESULT の行を見る。
 010 の版の記録の実物の行（`%LOCALAPPDATA%\\StemPlayer\\_work\\logs\\app_events.jsonl` の末尾の起動。読んで写した）と、meta.json の実物の形から、命令が
@@ -15,7 +15,7 @@ R・job1・結果のフォルダ・曲を読み取る（条件 8）。置き場�
 守らない場合（E13・E14）は試験しない（できない）: 2 回目の読み取りより後に分離が押された場合・記録の行が書かれなかった場合。命令の頭の説明と README に書いた
 （`test_the_unprotected_cases_are_written_in_the_command_doc`）。
 見ていない物: 本物の StemPlayer の窓を閉じる事（窓の題の選別は `is_main_window_title` の文字の判定だけを見る。別の番号・別の題の本物の窓は作らない）・
-本物の PyInstaller・窓の出る確認（B2b の台本と列）・束（Job Object）から実際に抜けて生き残る事（報告書「E10」。E16: 外から見る）・
+本物の PyInstaller・窓の出る確認（実機で確かめる）・束（Job Object）から実際に抜けて生き残る事（E10。E16: 外から見る）・
 分離の子と ffmpeg が閉じた後に 0 本であること（偽の `find_running` が空を返す事で見ている。本物の子の数は台本）。
 試験は、本物のプロセスを終わらせない・本物の置き場（_work/logs・tools の隣・%LOCALAPPDATA%\\StemPlayer）に書かない（tmp_path だけ。起こす偽物は試験が止める）。
 数字の札: 対象なし（待つ時間は `[swap]` の 2 つ。試験は偽の時計で待たずに、その値に届くまで時計が進んだ事を見る）。
@@ -380,7 +380,7 @@ def test_state_R_restores_the_result_folder(w: World, capsys) -> None:  # noqa: 
 
 @pytest.mark.parametrize("breakage", ["missing_wav", "song_gone", "no_folder", "job_mismatch", "meta_broken", "wav_too_small"])
 def test_state_R_but_not_restorable_starts_plain(w: World, breakage: str, capsys) -> None:  # noqa: ANN001
-    """[順 9] 行 17: R と読めたが、結果か曲が欠けて戻せない 6 通りは、計画どおり「閉じる→作る→曲なしで起こす」（E8 の対象は行 16 だけ）。終了 0。理由が、出力と
+    """[順 9] 行 17: R と読めたが、結果か曲が欠けて戻せない 6 通りは、「閉じる→作る→曲なしで起こす」（E8 の対象は行 16 だけ）。終了 0。理由が、出力と
     SWAP_RESULT の note に出る（E15）。見ていない物: 戻せない結果のフォルダが、起こした側で実際に断られる事（B1 の試験の側）。"""
     w.write_events(w.screen("R"))
     folder = w.make_result(job=1)
@@ -587,7 +587,7 @@ def _unreadable(w: World, how: str) -> None:
 @pytest.mark.parametrize("how", ["no_log", "empty_log", "no_app_start", "pid_mismatch", "closing", "unknown_state", "bad_pid",
                                  "unreadable_line_after_start", "non_dict_line_after_start", "selftest", "window_closed_only", "shutdown_only"])
 def test_unreadable_screen_stops_without_closing_or_building(w: World, how: str, capsys) -> None:  # noqa: ANN001
-    """[順 3・順 4] 行 16（E8。計画の「閉じる→作る→曲なし」を替えた）: 記録が読めない・最後の app_start が無い（空・無し）・番号が動いている物と合わない〔順 4〕・
+    """[順 3・順 4] 行 16（E8。「閉じる→作る→曲なし」にはしない）: 記録が読めない・最後の app_start が無い（空・無し）・番号が動いている物と合わない〔順 4〕・
     閉じている途中（window_closed と shutdown の両方・片方だけ 2 通り）・状態が分からない・番号が読めない・最後の app_start より後ろに読めない行（切れた JSON・辞書でない JSON。
     E14 の見える範囲）・自己試験の起動（selftest_open）、の 12 通りは、閉じず・作らず・起こさず、分かる文と終了コード 8 で止まる。相手は生きたまま。
     見ていない物: 記録の行が書かれなかった場合（E14。見分けられない）。"""
@@ -1207,7 +1207,7 @@ def test_real_close_window_posts_nothing_to_a_process_without_windows(tmp_path) 
 def test_real_launch_passes_args_and_env_and_does_not_wait(tmp_path) -> None:  # noqa: ANN001
     """見る物: 実物の起こし方が、引数と環境を渡し、待たずに返り（戻った時点で、起こした物が生きている）、breakaway が真偽値で返る事。
     眠るだけの python を起こして、書いた物を読む。見ていない物: 起こす指定（DETACHED_PROCESS など）は test_real_launch_asks_for_the_detached_flags、
-    親が終わった後の生存・束（Job Object）から抜けて生き残る事は、報告書 E10・E16（外から見る）。"""
+    親が終わった後の生存・束（Job Object）から抜けて生き残る事は、E10・E16（外から見る）。"""
     out = tmp_path / "seen.json"
     script = tmp_path / "seen.py"
     script.write_text("import json, os, sys, time\nopen(sys.argv[1], 'w', encoding='utf-8').write(json.dumps({'argv': sys.argv[2:], 'root': os.environ.get('STEMPLAYER_DATA_ROOT')}))\ntime.sleep(60)\n", encoding="utf-8")

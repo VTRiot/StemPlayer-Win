@@ -91,6 +91,22 @@ def _i18n_default():
 
 
 @pytest.fixture(autouse=True)
+def _own_single_name(monkeypatch, tmp_path_factory):
+    """二重の起動の鍵のファイルと合図の置き場を、試験ごとの一時フォルダにする。同じフォルダで、ほかの試験や開発中の
+    StemPlayer が同時に動いていても、互いを持ち主と見ない（本物の置き場を使う試験は、別のプロセスで動く test_single_instance.py）。"""
+    from app import single
+
+    claim = single.claim
+
+    def isolated_claim(root, *args, **kwargs):
+        isolated_root = tmp_path_factory.mktemp("single")
+        (isolated_root / "_work").mkdir()
+        return claim(isolated_root, *args, **kwargs)
+
+    monkeypatch.setattr(single, "claim", isolated_claim)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_logs(monkeypatch, tmp_path_factory):
     """製品の入口 JobManager.for_app() の記録の置き場を、一時フォルダへ差し替える（試験が本物の _work/logs/ へ書かない）。"""
     from app import jobs

@@ -9,12 +9,12 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 
 import pytest
 
+import node_guard
 import support
 from jobs_support import kit  # noqa: F401  (kit は試験の道具)
 from stemcore import config, i18n, stemset
@@ -44,7 +44,7 @@ def run_core_suite(node_exe: str, extra_env: dict | None = None):
         catalog_file.write_text(json.dumps(i18n.catalog(), ensure_ascii=False), encoding="utf-8")
         env = dict(os.environ, STEMPLAYER_CORE_CFG=json.dumps(_core_cfg()), STEMPLAYER_CATALOG_JSON=str(catalog_file),
                    **(extra_env or {}))
-        return subprocess.run(
+        return node_guard.run_node(
             [node_exe, "--test", "--test-reporter=spec", str(JS_DIR / "test_core.cjs")],
             capture_output=True, text=True, encoding="utf-8", env=env,
             timeout=support.tcfg()["web_node_timeout_sec"], cwd=str(REPO),
@@ -65,7 +65,7 @@ def test_web_core_suite(node_exe):
 
 
 def _printed(node_exe) -> dict:
-    out = subprocess.run([node_exe, str(JS_DIR / "print_core_defaults.cjs")], capture_output=True, text=True,
+    out = node_guard.run_node([node_exe, str(JS_DIR / "print_core_defaults.cjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=support.tcfg()["web_node_timeout_sec"], check=True)
     return json.loads(out.stdout)
 
@@ -100,7 +100,7 @@ def _import_or_skip(name: str):
 
 def test_web_core_export_names_match_python(node_exe):
     """書き出しの形式・機能名・閉じている理由の名前が、Python の側（stemcore/mixdown.py・app/features.py）と同じ。"""
-    out = subprocess.run([node_exe, str(JS_DIR / "print_export_contract.cjs")], capture_output=True, text=True,
+    out = node_guard.run_node([node_exe, str(JS_DIR / "print_export_contract.cjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=support.tcfg()["web_node_timeout_sec"], check=True)
     js = json.loads(out.stdout)
     mixdown = _import_or_skip("stemcore.mixdown")
@@ -110,6 +110,32 @@ def test_web_core_export_names_match_python(node_exe):
     assert js["reasonLocked"] == features.REASON_LOCKED
     exporter = _import_or_skip("app.exporter")
     assert js["reasonDialogCancelled"] == exporter.REASON_DIALOG_CANCELLED
+
+
+def _sent_export_start(node_exe: str, rate: int, select: str) -> list:
+    """画面の芯が、区間（A=1 秒・B=2 秒）の曲で、書き出しを始める時に実際に送る本文（export_start の POST の全部）。"""
+    with tempfile.TemporaryDirectory() as d:
+        catalog_file = Path(d) / "catalog.json"
+        catalog_file.write_text(json.dumps(i18n.catalog(), ensure_ascii=False), encoding="utf-8")
+        env = dict(os.environ, STEMPLAYER_CORE_CFG=json.dumps(_core_cfg()), STEMPLAYER_CATALOG_JSON=str(catalog_file))
+        out = node_guard.run_node([node_exe, str(JS_DIR / "print_export_range.cjs"), str(rate), select], capture_output=True,
+                                  text=True, encoding="utf-8", env=env, timeout=support.tcfg()["web_node_timeout_sec"], check=True)
+    return json.loads(out.stdout)
+
+
+@pytest.mark.parametrize("rate", [44100, 48000])
+def test_web_core_sent_range_is_accepted_by_the_python_side(node_exe, rate):
+    """画面が送る range を、Python の側の検査（mixdown.parse_range）が受ける。選びが切なら range を送らない（今の形）。"""
+    from stemcore import mixdown
+
+    (body,) = _sent_export_start(node_exe, rate, "on")
+    assert set(body) == {"job", "format", "mix", "range"}
+    spec = mixdown.parse_range(body["range"])
+    assert (spec.start, spec.end, spec.rate) == (rate, 2 * rate, rate)
+    assert mixdown.parse_mix(body["mix"]) is not None           # 混ぜ方の形は今のまま
+    (off,) = _sent_export_start(node_exe, rate, "off")
+    assert set(off) == {"job", "format", "mix"}
+    assert off["mix"] == body["mix"]
 
 
 def test_web_core_reads_the_parents_real_last_pick(node_exe, kit, tmp_path):  # noqa: F811
@@ -123,7 +149,7 @@ def test_web_core_reads_the_parents_real_last_pick(node_exe, kit, tmp_path):  # 
 
     def through() -> dict:
         reply = {"state": "R", "job": JOB, "export": em.snapshot()}
-        out = subprocess.run([node_exe, str(JS_DIR / "print_export_normalized.cjs")], input=json.dumps(reply), capture_output=True,
+        out = node_guard.run_node([node_exe, str(JS_DIR / "print_export_normalized.cjs")], input=json.dumps(reply), capture_output=True,
                              text=True, encoding="utf-8", timeout=support.tcfg()["web_node_timeout_sec"], check=True)
         return json.loads(out.stdout)
 

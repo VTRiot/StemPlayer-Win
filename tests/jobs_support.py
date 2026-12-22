@@ -17,7 +17,7 @@ import psutil
 import pytest
 
 import support
-from app.jobs import JobManager, RealChild
+from app.jobs import JobManager, RealChild, child_python, spawn_command
 from stemcore import config
 from stemcore.progress import STAGE_DONE, STAGE_FAILED, STAGE_READY
 
@@ -168,18 +168,21 @@ class FakeJob:
         self.closed = True
 
 
-def script_spawn(mode: str, pidfile: Path | None = None, life: float | None = None):  # noqa: ANN201
-    """本物の偽物の子（tests/fake_child.py）を起こす spawn。製品と同じ RealChild の包みを使う。"""
+def script_spawn(mode: str, pidfile: Path | None = None, life: float | None = None, *, relay: bool = False):  # noqa: ANN201
+    """本物の偽物の子（tests/fake_child.py）を起こす spawn。製品の起こし方（`spawn_command`）を通す。
+    `relay` は、`.venv` の中継の python で起こす（子が、起きてすぐ子孫を生む場面を作る）。"""
 
     def spawn(in_path, out_dir, job):  # noqa: ANN001, ANN202
-        cmd = [sys.executable, str(FAKE_CHILD), "--job", str(job), "--mode", mode]
+        cmd = [sys.executable if relay else child_python()[0], str(FAKE_CHILD), "--job", str(job), "--mode", mode]
         if pidfile:
             cmd += ["--pidfile", str(pidfile)]
         if life is not None:
             cmd += ["--life", str(life)]
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if not relay:
+            return spawn_command(cmd)
         p = subprocess.Popen(cmd, cwd=config.REPO_ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True, encoding="utf-8", creationflags=flags)
+                             stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return RealChild(p, config.load()["process"]["stderr_tail_lines"])
 
     return spawn

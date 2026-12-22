@@ -262,6 +262,7 @@ def pick_dialog_file_types() -> list:
     app.cfg = config.load()
     app.wv = SimpleNamespace(FileDialog=SimpleNamespace(OPEN="open"))
     app.manager = SimpleNamespace(log=SimpleNamespace(write=lambda *a, **k: None))
+    app.song_start_dir = lambda: None   # 始めの場所は、この場面では見ない（絞り込みの字だけを見る）
     app.pick_mp3()
     return list(calls[0]["file_types"])
 
