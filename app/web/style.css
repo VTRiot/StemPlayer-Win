@@ -7,6 +7,10 @@
   --text: #e8eaf0;
   --sub: #9aa1b2;
   --accent: #4aa3ff;
+  /* 次に押すボタンの色。分離の青（--accent）と取り違えない色にする（仮置き。使う人が見て、ここだけ替える） */
+  --next-song: #2fd6e8;    /* 曲を選ぶ（シアンの塗り） */
+  --next-library: #5fd97a; /* 分離済みの曲を開く（緑の塗り） */
+  --next-list: #d9bc62;    /* プレイリストを開く（控えめな黄色の枠と字） */
   --err: #ff7b7b;
   --vocals: #ff6b7a;
   --drums: #ffb020;
@@ -89,11 +93,22 @@ body {
 [data-icon="plus"] { --icon: url("icon-plus.svg"); }
 [data-icon="up"] { --icon: url("icon-up.svg"); }
 [data-icon="down"] { --icon: url("icon-down.svg"); }
+[data-icon="settings"] { --icon: url("icon-settings.svg"); }
+.gear[data-icon]::before { margin-right: 0; }   /* 字が無いので、絵の右の間を取らない */
+.gear { flex: none; }
+/* 選ぶ画面の歯車は右上の角。画面の上下に同じだけ余白を取り、枠や曲名に重ねない（中央寄せは保つ） */
+#screen-select { --corner-space: 56px; position: relative; padding-top: var(--corner-space); padding-bottom: var(--corner-space); }
+.gear-corner { position: absolute; top: 12px; right: 12px; }
 /* 再生と一時停止は、ui.js が書く data-playing に合わせて絵だけ替える（字は ui.js が書き換える） */
 .btn.play[data-icon="play"][data-playing="true"] { --icon: url("icon-pause.svg"); }
 .btn:hover:not(:disabled) { border-color: var(--text); }
 .btn:disabled { opacity: 0.4; cursor: default; }
 .btn.primary { background: var(--accent); color: #04121f; border-color: var(--accent); font-weight: 600; }
+/* 次に押すボタンの色。id と条件を :where() に入れて強さを .btn と同じに保つ（id のままだと、カーソルを乗せた時の枠の変化が消える）。
+   曲を選んだ後（分離の始めのボタンが見えている間）は塗らない。次に押すのは青の 1 つだけ */
+:where(#screen-select:not(:has(#btn-start:not([hidden])))) .btn:where(#btn-pick) { background: var(--next-song); color: #04121f; border-color: var(--next-song); }
+:where(#screen-select:not(:has(#btn-start:not([hidden])))) .btn:where(#btn-library-select) { background: var(--next-library); color: #04121f; border-color: var(--next-library); }
+.btn:where(#playlist-open-file) { color: var(--next-list); border-color: var(--next-list); }
 
 .drop-zone { border: 2px dashed var(--line); border-radius: 12px; padding: 48px 56px; max-width: 640px; width: 100%; }
 .drop-zone[data-over="true"] { border-color: var(--accent); background: rgba(74, 163, 255, 0.08); }
@@ -452,3 +467,11 @@ body {
 .library-row-note { grid-area: note; margin: 4px 0 0; color: var(--sub); font-size: 0.85rem; }
 .library-confirm-text { margin: 0; font-size: 1.1rem; word-break: break-word; }
 .btn.play { min-width: 9rem; padding: 12px 28px; border-radius: 999px; background: var(--other); color: #0b0d12; border-color: var(--other); font-size: 1.1rem; font-weight: 600; }
+
+/* 設定の窓。長いパスは折り返して全部見せる（切れたパスは役に立たない） */
+.settings-row { display: flex; flex-direction: column; gap: 4px; }
+.settings-name { margin: 0; font-size: 1rem; }
+.settings-row > p { margin: 0; }
+.settings-line { display: flex; align-items: center; gap: var(--modal-gap); }
+.settings-path { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.settings-line > .btn { flex: none; }

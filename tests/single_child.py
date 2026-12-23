@@ -125,7 +125,10 @@ class Server:
     def set_saver(self, *args):
         pass
 
-    set_multi_picker = set_list_dialogs = set_saver
+    set_multi_picker = set_folder_picker = set_list_dialogs = set_saver
+
+    def begin_close(self):
+        pass
 
     def start(self):
         if self.selftest is not None:

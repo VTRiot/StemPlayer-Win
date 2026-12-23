@@ -339,7 +339,7 @@ test('D3 composition leaves value untouched, even when a render runs', async t =
   assert.deepEqual(ids(x.h), [A]);
 });
 
-test('D3 Escape clears text first and keeps existing empty Escape behavior', async t => {
+test('D3 Escape clears text first and closes the dialog on empty Escape', async t => {
   const x = await screen(t);
   x.input('loud');
   fire(x.search, 'keydown', { key: 'Escape', code: 'Escape' });
@@ -350,8 +350,7 @@ test('D3 Escape clears text first and keeps existing empty Escape behavior', asy
   assert.deepEqual(ids(x.h), [A, B]);
   fire(x.search, 'keydown', { key: 'Escape', code: 'Escape' });
   x.ui.render();
-  // Current web UI leaves the library open on an empty Escape.
-  assert.equal(x.dialog.hidden, false);
+  assert.equal(x.dialog.hidden, true);
 });
 
 test('D3 while typing in the main screen the background stays inert and playback does not start', async t => {

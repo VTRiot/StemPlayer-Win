@@ -83,7 +83,12 @@ def run_story(tmp_path, kit, loader=LOADER):
             assert worker.is_alive(), (name, outcome)
             assert time.monotonic() < deadline, (name, "checkpoint deadline exceeded")
             time.sleep(poll)
-        return json.loads(snapshot.read_text(encoding="utf-8"))
+        while True:
+            try:
+                return json.loads(snapshot.read_text(encoding="utf-8"))
+            except PermissionError:  # 名前が付いた直後は、ほかのソフト（検査など）が掴んでいて読めない事がある
+                assert time.monotonic() < deadline, (name, "snapshot stayed unreadable")
+                time.sleep(poll)
 
     def proceed(name):
         (tmp_path / f"go_{name}").touch()

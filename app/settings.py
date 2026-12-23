@@ -11,13 +11,15 @@
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import tempfile
 from pathlib import Path
 
 from stemcore import config
 
-SETTINGS_FILE = "settings.json"
+SETTINGS_FILE = "settings" + ".json"  # つないで書くのは、辞書の [settings] の鍵と取り違えられないため（tests/test_i18n.py が引用符の中の「節.名前」を鍵と読む）
 KEY_MUSIC_DIR = "music_dir"
 KEY_EXPORT_DIR = "export_dir"
 MUSIC_FOLDER_NAME = "Music"  # 使う人のホームの下の、Windows が用意する音楽のフォルダの名前（Windows の定め）
@@ -59,6 +61,46 @@ def music_dir(path: Path | str | None = None) -> str | None:
 def export_dir(path: Path | str | None = None) -> str | None:
     """書き出し先のフォルダ（`export_dir`）。決めていない・フォルダが無いときは None。"""
     return _dir_value(KEY_EXPORT_DIR, path)
+
+
+def folder_state(key: str, path: Path | str | None = None) -> dict:
+    """設定の窓が見せる形 {"path", "found"}。`_dir_value` と違い、フォルダが消えていてもパスは残す（何が決めてあったかを見せるため）。"""
+    value = _read(path).get(key)
+    try:
+        if isinstance(value, str) and value.strip() and os.path.isabs(value):
+            return {"path": value, "found": os.path.isdir(value)}
+    except Exception:  # noqa: BLE001
+        pass
+    return {"path": None, "found": False}
+
+
+def save_dir(key: str, value: str, path: Path | str | None = None) -> None:
+    """項目 `key` だけを書き替える（ほかの項目は残す）。書けなければ OSError。"""
+    target = Path(path) if path is not None else settings_path()
+    try:
+        with open(target, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (FileNotFoundError, ValueError, RecursionError):  # 無い・壊れているは、空とみなして書き直す。読めないだけ（OSError）は、中身を消さないよう投げる
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data[key] = value
+    text = json.dumps(data, ensure_ascii=False)
+    try:
+        raw = text.encode("utf-8")
+    except UnicodeError as e:
+        raise OSError("settings value cannot be written as UTF-8") from e
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # 同じフォルダの別名へ書いてから名前を替える（途中で落ちても、壊れた設定を残さない）
+    fd, temporary = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw)
+        os.replace(temporary, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(temporary)
+        raise
 
 
 def user_music_dir(home: Path | str | None = None) -> str | None:

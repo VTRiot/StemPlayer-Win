@@ -40,6 +40,11 @@
     exportResultText: 'export-result-text', exportResultPath: 'export-result-path', exportResultClipped: 'export-result-clipped',
     exportSection: 'export-section', exportSectionInfo: 'export-section-info', exportSectionNote: 'export-section-note',
     exportStart: 'export-start', exportCancel: 'export-cancel', exportClose: 'export-close', exportReveal: 'export-reveal',
+    // 既定のフォルダの設定の窓: 開く歯車（選ぶ画面・メイン画面）と、窓の部品
+    btnSettingsSelect: 'btn-settings-select', btnSettingsMain: 'btn-settings-main', settingsDialog: 'settings-dialog',
+    settingsMusicPath: 'settings-music-path', settingsMusicChange: 'settings-music-change', settingsMusicMissing: 'settings-music-missing',
+    settingsExportPath: 'settings-export-path', settingsExportChange: 'settings-export-change', settingsExportMissing: 'settings-export-missing',
+    settingsMessage: 'settings-message', settingsClose: 'settings-close',
     // 選ぶ画面の「動いています」の印（曲を選ぶ・分離を始める頼みの返事を待つ間だけ出る）
     selectBusy: 'select-busy',
     // 分離済みの曲の窓（P2-6a-4a）: 開くボタン（選ぶ画面・メイン画面）と、窓の枠。曲の行（li）だけは、ここから作る（id は付けない）
@@ -92,6 +97,15 @@
   function exportReasonKey(name) {
     return typeof name === 'string' && Object.prototype.hasOwnProperty.call(EXPORT_REASON_KEYS, name) ? EXPORT_REASON_KEYS[name] : EXPORT_REASON_UNKNOWN;
   }
+  // 設定の窓の失敗の理由（親が返す reason）→ 辞書の鍵。知らない名前は SETTINGS_REASON_UNKNOWN
+  const SETTINGS_REASON_KEYS = Object.freeze({
+    write_failed: 'settings.reason_write_failed',
+    pick_failed: 'settings.reason_pick_failed',
+    in_managed_dir: 'settings.reason_in_managed_dir',
+    busy: 'settings.reason_busy',
+    closing: 'settings.reason_closing',
+  });
+  const SETTINGS_REASON_UNKNOWN = 'settings.reason_failed';
   // 分離済みの曲の窓が断られた・失敗した理由の名前（開く: state・bad_id・not_found・invalid・link_failed・bad_request／
   // 消す: busy・in_use・key_mismatch・bad_id・bad_key・not_found・not_plain・unexpected_content・partial・bad_request／
   // 頼みが届かなかった時の request_failed）→ 辞書の鍵。引用符つきの鍵を並べる（つなぎ合わせない）。知らない名前は LIBRARY_REASON_UNKNOWN
@@ -166,6 +180,8 @@
   });
   // 柱を出す画面
   const SIDE_SCREENS = Object.freeze(['select', 'wait', 'main']);
+  // 日本語の変換の途中のキーに、ブラウザが入れる番号（isComposing が立たない環境があるため。真の定数）
+  const IME_KEY_CODE = 229;
   // 大きさの単位（バイト → MB・GB。10 の累乗。設定の library_warn_gb と同じ数え方。真の定数）
   const BYTES_PER_MB = 1e6;
   const BYTES_PER_GB = 1e9;
@@ -450,6 +466,34 @@
     // 書き出しの窓。値は getView() のものだけ（押せるかは芯の can*）。理由の文の持ち主は芯（頼みと窓に結び付け、状態が変わったら消す。
     // v.exportNote は理由の名前）。ここは名前から辞書の文を引くだけ。押せない時の理由の文は、いまの芯の値から毎回導く
     // （古い文が残らない）: 口が閉じている・形式の食い違い・別の曲の回が走っている・保存する場所が未選択
+    // ---- 設定の窓（値は getView().settings の物だけ）----
+    function renderSettingsRow(s, value, pathEl, changeEl, missingEl, notSetKey) {
+      let text = '';
+      if (value) text = value.path === null ? tr(notSetKey) : value.path;
+      else if (!s.failed) text = tr('settings.loading');
+      setText(pathEl, text);
+      setHidden(missingEl, !(value && value.path !== null && !value.found));
+      changeEl.disabled = !s.canChange;
+    }
+    function renderSettings(v) {
+      const canOpen = v.canSettingsOpen === true;
+      el.btnSettingsSelect.disabled = !canOpen;
+      el.btnSettingsMain.disabled = !canOpen;
+      const s = v.settings;
+      const open = !!s && s.open === true;
+      setHidden(el.settingsDialog, !open);
+      if (!open) return;
+      const values = s.values || {};
+      renderSettingsRow(s, values.music_dir, el.settingsMusicPath, el.settingsMusicChange, el.settingsMusicMissing, 'settings.not_set_music');
+      renderSettingsRow(s, values.export_dir, el.settingsExportPath, el.settingsExportChange, el.settingsExportMissing, 'settings.not_set_export');
+      let message = '';
+      if (s.note !== null) message = tr(Object.prototype.hasOwnProperty.call(SETTINGS_REASON_KEYS, s.note) ? SETTINGS_REASON_KEYS[s.note] : SETTINGS_REASON_UNKNOWN);
+      else if (s.failed) message = tr('settings.load_failed');
+      setHidden(el.settingsMessage, message === '');
+      setText(el.settingsMessage, message);
+      el.settingsClose.disabled = !s.canClose;
+    }
+
     function renderExport(v) {
       setHidden(el.exportLock, !v.exportLocked);
       el.btnExport.disabled = !v.canExportOpen;
@@ -973,10 +1017,11 @@
       else if (v.screen === 'select') renderSelect(v);
       else if (v.screen === 'main') renderMain(v);
       renderExport(v);
+      renderSettings(v);
       renderPlaylist(v);
       renderLibrary(v, playlistState(v));
       // 重ねた窓が開いている間は、後ろの全部（柱を含む）を操作できなくする（Tab キーで、見えにくい所の曲を動かせてしまうため）
-      const covered = !el.libraryDialog.hidden || !el.exportDialog.hidden;
+      const covered = !el.libraryDialog.hidden || !el.exportDialog.hidden || !el.settingsDialog.hidden;
       if (el.appBody.inert !== covered) el.appBody.inert = covered;
       restoreFocus();
       if (v.screen === 'main') {
@@ -999,8 +1044,37 @@
       // Enter を押したままだと、焦点が戻った所で次の 1 回まで効いてしまう
       on(node, 'keydown', function (e) { if (e.repeat && e.key === 'Enter') e.preventDefault(); });
     }
+    // ---- Esc は、いちばん手前に出ている物のキャンセル系のボタンを 1 回押したのと同じ ----
+    // 変換の途中の Esc は、変換の取り消しに任せる
+    function isEscape(e) { return !!e && e.key === 'Escape' && !e.isComposing && e.keyCode !== IME_KEY_CODE; }
+    // 手前の物から順に並べる: [重ねて出る物, キャンセル系のボタン（見えている最初の 1 つを使う）]
+    const ESCAPE_TARGETS = [
+      [el.libraryDialog, [el.libraryConfirmCancel, el.libraryClose]],
+      [el.exportDialog, [el.exportCancel, el.exportClose]],
+      [el.settingsDialog, [el.settingsClose]],
+      [el.playlistConfirm, [el.playlistConfirmCancel]],
+    ];
+    // ボタン自身が隠れていなくても、段や柱ごと隠れていれば押せないので、親もたどる
+    function shown(node) {
+      for (let n = node; n; n = n.parentElement) if (n.hidden) return false;
+      return true;
+    }
+    function pressCancel(e) {
+      // defaultPrevented は、検索欄が字を消すのに使った Esc。同じ 1 回で窓まで閉じない
+      if (!isEscape(e) || e.repeat || e.defaultPrevented) return;
+      const top = ESCAPE_TARGETS.find(function (t) { return shown(t[0]); });
+      if (!top) return;
+      const button = top[1].find(shown);
+      // 手前の物が押せない時は、下の物へ効かせない
+      if (!button || button.disabled) return;
+      e.preventDefault();
+      // マウスで押した時と焦点の戻り方を揃える
+      button.focus({ preventScroll: true });
+      button.click();
+    }
     if (typeof doc.addEventListener === 'function') {
       on(doc, 'keydown', function (e) { if (!e.repeat) forgetFocus(); });
+      on(doc, 'keydown', pressCancel);
       on(doc, 'pointerdown', forgetFocus);
     }
 
@@ -1014,15 +1088,30 @@
     // 書き出し。断られた理由・理由の無い失敗は、芯が窓と頼みに結び付けて持つ（view.exportNote）。ここは押された事を渡すだけ
     on(el.btnExport, 'click', function () { core.openExport(); });
     on(el.exportClose, 'click', function () { core.closeExport(); });
+    // 設定の窓。閉じたら、押した歯車へ焦点を戻す（後ろが操作できるようになった後で）
+    let settingsOpener = null;
+    [el.btnSettingsSelect, el.btnSettingsMain].forEach(function (gear) {
+      on(gear, 'click', function () {
+        if (!core.openSettings()) return;
+        settingsOpener = gear;
+        if (typeof el.settingsClose.focus === 'function') el.settingsClose.focus();
+      });
+    });
+    on(el.settingsClose, 'click', function () {
+      if (core.closeSettings() && settingsOpener && typeof settingsOpener.focus === 'function') settingsOpener.focus({ preventScroll: true });
+    });
+    onRepeatable(el.settingsMusicChange, function () { swallow(core.settingsPick('music_dir')); });
+    onRepeatable(el.settingsExportChange, function () { swallow(core.settingsPick('export_dir')); });
     // 分離済みの曲の窓。押された事を芯へ渡すだけ（芯の口は LIBRARY_CORE_API の名前。行のボタンは行を作る所で結ぶ）
     on(el.btnLibrarySelect, 'click', function () { callCore(LIBRARY_CORE_API.open); });
     on(el.btnLibraryMain, 'click', function () { callCore(LIBRARY_CORE_API.open); });
     on(el.libraryClose, 'click', function () { callCore(LIBRARY_CORE_API.close); });
     on(el.librarySearch, 'input', function () { callCore(LIBRARY_CORE_API.search, el.librarySearch.value); });
-    // Esc は、字が在れば消すだけ。変換の途中の Esc は、変換の取り消しに任せる
+    // Esc は、字が在れば消すだけ
     on(el.librarySearch, 'keydown', function (e) {
-      if (!e || e.key !== 'Escape' || e.isComposing || el.librarySearch.value === '') return;
+      if (!isEscape(e) || el.librarySearch.value === '') return;
       if (e.preventDefault) e.preventDefault();
+      if (e.repeat) return;   // 押したままでは消さない（preventDefault は、検索欄が自分で字を消すのも止める）
       el.librarySearch.value = '';
       callCore(LIBRARY_CORE_API.search, '');
     });

@@ -10,7 +10,7 @@ StemPlayer は、下の部品を使っています。版は、ビルドの環境
 
 ## Not included (同梱しない物)
 
-- **ffmpeg**: not included. Install it yourself (see README). It is called as a separate program. / 同梱しません。使う人が自分で入れます（別のプログラムとして呼びます）。
+- **ffmpeg**: not included. When it is missing, the installer can install it with winget from its distributor (package `Gyan.FFmpeg.Essentials`, GPL-3.0), or you install it yourself (see README). It is called as a separate program. / 同梱しません。無いときは、インストーラーが winget で配布元の物（`Gyan.FFmpeg.Essentials`、GPL-3.0）を入れられます。使う人が自分で入れることもできます（別のプログラムとして呼びます）。
 - **Microsoft Edge WebView2 Runtime**: not included. It uses the copy on the user's PC. / 同梱しません。使う人の PC にある物を使います。
 - **Model data (Demucs "htdemucs" weights)**: not included in this repository or in the installer. The user downloads it once, from the original distribution site, on the first setup (README, Step 4). / このリポジトリにもインストーラーにも含みません。使う人が初回に、配布元から自分で取ります（README の手順 4）。
 

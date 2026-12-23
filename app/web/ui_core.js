@@ -102,6 +102,7 @@
   // 頼みの種類（pendingKinds の名前）。同じ種類の頼みは、返事が来るまで二重に出さない
   const KIND_LIBRARY_OPEN = 'library_open';
   const KIND_LIBRARY_DELETE = 'library_delete';
+  const KIND_SETTINGS_PICK = 'settings_pick';
 
   // 親の GET api/library の返事を、画面が使う形にする。形が悪ければ null（画面は「一覧が出せない」にする）。
   // 行は、id（結果のフォルダの名前）が文字列の物だけ使う（操作できない行は出さない）。返事のパスは、元の曲の在るフォルダ（folder）だけ
@@ -551,6 +552,10 @@
     let libConfirm = null;      // 消す前の確かめの段: { id, key, title, bytes }（一覧の行から写した物。消す頼みは、ここの id と key だけを送る）
     let libNote = null;         // 断られた理由: { reason, sig }。sig は置いた時の親の状態（状態か番号が替わったら消える）
 
+    // 設定の窓（既定のフォルダ）。開いている間: { id, loaded, failed, settings, picking, note, seq }。seq より古い取得の返事は捨てる
+    let setDlg = null;
+    let setDlgCount = 0;
+
     function emit(reason) {
       subs.forEach(function (fn) { try { fn(reason); } catch (e) { warn('subscriber', e); } });
     }
@@ -571,11 +576,13 @@
           activeACs.delete(ac);
           resolve(r);
         }
-        tid = timers.setTimeout(function () {
-          timedOut = true;
-          try { ac.abort(); } catch (e) { /* 無視 */ }
-          finish({ kind: 'timeout' });
-        }, timeoutMs);
+        if (timeoutMs > 0) {   // 0 は上限なし（人がフォルダを選ぶ間は、いつまでかかるか分からない）
+          tid = timers.setTimeout(function () {
+            timedOut = true;
+            try { ac.abort(); } catch (e) { /* 無視 */ }
+            finish({ kind: 'timeout' });
+          }, timeoutMs);
+        }
         let p;
         try {
           p = Promise.resolve(fetchFn(url, Object.assign({ cache: 'no-store', signal: ac.signal }, init)));
@@ -609,6 +616,7 @@
         }
         dropExportDialog();       // 親と通信できない間、書き出しの窓は残さない
         dropLibrary();            // 分離済みの曲の窓も同じ
+        setDlg = null;            // 設定の窓も同じ
         exportPickSettling = false;
         exportStartSettling = false;
         emit('offline');
@@ -680,7 +688,7 @@
       if (kind) pendingKinds.add(kind);
       emit('post');
       return request(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify(body) }, cfg.postTimeoutSec * 1000,
+                                    body: JSON.stringify(body) }, kind === KIND_SETTINGS_PICK ? 0 : cfg.postTimeoutSec * 1000,
                      kind === 'play_original' || kind === playlistPickKind ? 200 : undefined).then(function (r) {
         postInFlight--;
         epoch++;
@@ -942,7 +950,7 @@
     }
     // 画面へ出す物（getView の canLibraryOpen と library）
     function libraryView(screen) {
-      const canLibraryOpen = !offline && !!latest && libDlg === null && (screen === 'select' || screen === 'main');
+      const canLibraryOpen = !offline && !!latest && libDlg === null && setDlg === null && (screen === 'select' || screen === 'main');
       if (libDlg === null || offline || !latest) return { canLibraryOpen: canLibraryOpen, library: { open: false } };
       const parentBusy = libParentBusy();
       const pending = libPending();
@@ -1481,12 +1489,15 @@
       const ex = exportView(screen === 'main' && active && !original, sec);
       const canMark = screen === 'main' && !!mixer;     // 再生が押せる時だけ（canPlay と同じ決まり）
       const lv = libraryView(screen);
+      const setv = settingsView(screen);
       const nav = playlistNav && !playlistRetry && playlistList.rev === s.playlistRev &&
         samePlaylistTime(playlistAppliedAt, s) && samePlaylistSeq(playlistAppliedAt, s) && canSendPlaylistGo()
         ? playlistNav[repeatMode] : null;
       return {
         canLibraryOpen: lv.canLibraryOpen,   // 「分離済みの曲」の窓を開くボタンが押せる（選ぶ画面・メイン画面。窓が閉じている時）
         library: lv.library,                 // 窓の見せる物。閉じている間は { open: false }
+        canSettingsOpen: setv.canSettingsOpen,
+        settings: setv.settings,             // 設定の窓の見せる物。閉じている間は { open: false }
         screen: screen,
         waitKind: waitKind,
         state: st,
@@ -1615,7 +1626,7 @@
         picking: picking,
         otherRunning: foreignRunning,
         note: dialog && exportNote && exportDialog && exportNote.dialogId === exportDialog.id ? exportNote.reason : null,
-        canOpen: mainActive && !locked && exportDialog === null,
+        canOpen: mainActive && !locked && exportDialog === null && setDlg === null,
         canPick: idleFree,
         canStart: idleFree && !!dest && dest.format === exportFormat,
         // やめるのは機能の口を通さない（閉じた後でも、同じ曲の走っている回は止められる）
@@ -1898,6 +1909,69 @@
       });
     }
 
+    // ---- 設定の窓（既定のフォルダ）----
+    function normalizeSettings(data) {
+      const one = function (v) {
+        if (!v || typeof v !== 'object' || (v.path !== null && typeof v.path !== 'string')) return null;
+        return { path: v.path, found: v.found === true };
+      };
+      if (!data || typeof data !== 'object') return null;
+      const music = one(data.music_dir);
+      const exp = one(data.export_dir);
+      return music && exp ? { music_dir: music, export_dir: exp } : null;
+    }
+    function settingsView(screen) {
+      const canOpen = !offline && !!latest && setDlg === null && libDlg === null && exportDialog === null && ['select', 'main'].indexOf(screen) >= 0;
+      if (setDlg === null || offline || screen === 'fatal') return { canSettingsOpen: canOpen, settings: { open: false } };
+      const d = setDlg;
+      return { canSettingsOpen: canOpen,
+               settings: { open: true, loaded: d.loaded, failed: d.failed, values: d.settings, canChange: !d.picking, canClose: !d.picking, note: d.note } };
+    }
+    function openSettings() {
+      if (!getView().canSettingsOpen) return false;
+      const dlg = { id: ++setDlgCount, loaded: false, failed: false, settings: null, picking: false, note: null, seq: 0 };
+      setDlg = dlg;
+      emit('settings');
+      loadSettings(dlg);
+      return true;
+    }
+    function loadSettings(dlg) {
+      const seq = dlg.seq;
+      request(base + 'api/settings', { method: 'GET' }, cfg.postTimeoutSec * 1000).then(function (r) {
+        if (disposed || setDlg !== dlg || dlg.seq !== seq) return;
+        const got = r.kind === 'ok' ? normalizeSettings(r.data) : null;
+        dlg.loaded = true;
+        dlg.failed = got === null;
+        dlg.settings = got;
+        emit('settings');
+      });
+    }
+    // 窓を閉じる。フォルダを選んでいる間は閉じられず false
+    function closeSettings() {
+      if (setDlg === null || setDlg.picking) return false;
+      setDlg = null;
+      emit('settings');
+      return true;
+    }
+    // フォルダを選ぶ窓を親に出させる。パスは送らない（選んだ物を親が保存する）
+    function settingsPick(key) {
+      const dlg = setDlg;
+      if (dlg === null || dlg.picking || (key !== 'music_dir' && key !== 'export_dir')) return Promise.resolve(false);
+      dlg.picking = true;
+      dlg.note = null;
+      dlg.seq++;
+      return post(KIND_SETTINGS_PICK, 'api/settings_pick', { key: key }, true, function (result, replyKind, data) {
+        if (setDlg !== dlg) return;
+        dlg.picking = false;
+        const got = data ? normalizeSettings(data.settings) : null;
+        if (got) { dlg.settings = got; dlg.loaded = true; dlg.failed = false; }
+        // やめたのは使う人が知っているので、何も言わない
+        dlg.note = result.accepted || result.reason === REASON_DIALOG_CANCELLED ? null : (result.reason || REASON_REQUEST_FAILED);
+        // 返事が途切れた時は、保存されたかどうか分からない。古い値を見せ続けないよう、今の値を取り直す
+        if (!got) loadSettings(dlg);
+      });
+    }
+
     // ---- 書き出し（P2-2）----
     // 返り: Promise<{ accepted, reason, sent }>。reason は親が返した決まった名前。芯が自分で断る時（POST しない）も同じ形で、
     // 機能の口が閉じていれば reason は 'locked'（親の入口と同じ名前）、それ以外（今は押せない状態）は reason が null・sent が false。
@@ -2153,6 +2227,7 @@
              setRepeatMode: setRepeatMode, cycleRepeat: cycleRepeat,
              openExport: openExport, closeExport: closeExport, setExportFormat: setExportFormat, setExportSection: setExportSection, exportPick: exportPick,
              exportStart: exportStart, exportCancel: exportCancel, exportReveal: exportReveal,
+             openSettings: openSettings, closeSettings: closeSettings, settingsPick: settingsPick,
              openLibrary: openLibrary, closeLibrary: closeLibrary, setLibraryQuery: setLibraryQuery, libraryOpenSong: libraryOpenSong, libraryAskDelete: libraryAskDelete,
              libraryConfirmDelete: libraryConfirmDelete, libraryCancelDelete: libraryCancelDelete,
              refresh: function () { return enqueueQuery(); } };

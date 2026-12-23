@@ -251,6 +251,7 @@ class App:
         self.server = server_factory(manager, picker=self.pick_mp3)
         self.server.set_saver(self.pick_save)  # 書き出しの保存の窓。配信口が口と管理を持つので、窓の側は保存の窓だけを渡す（窓は呼ばれるまで触らない）
         self.server.set_multi_picker(self.pick_many)
+        self.server.set_folder_picker(self.pick_folder)
         self.server.set_list_dialogs(self.pick_list_save, self.pick_list_open)
 
     # ------------------------------------------------------------------ アイコン（失敗しても窓は開く）
@@ -350,6 +351,18 @@ class App:
         return win.create_file_dialog(self.wv.FileDialog.OPEN, allow_multiple=allow_multiple,
                                       file_types=(f"{label} ({pattern})",), **kw)
 
+    def pick_folder(self, start: str | None) -> str | None:
+        """フォルダを選ぶ窓（OS の窓）を開き、選ばれたフォルダを返す。やめたら None。"""
+        win = self.window
+        if win is None:
+            return None
+        kw: dict[str, Any] = {"directory": start} if start else {}
+        picked = win.create_file_dialog(self.wv.FileDialog.FOLDER, **kw)
+        self.manager.log.write("folder_dialog", chosen=bool(picked))
+        if not picked:
+            return None
+        return str(picked[0] if isinstance(picked, (list, tuple)) else picked)
+
     def pick_save(self, suggested: str, fmt: str, start_dir: str | None) -> str | None:
         """書き出しの保存の窓（OS の窓）を開き、選ばれた保存先のパスを返す。やめたら None。形式は窓を出す前に決まっていて、絞り込みは
         その形式の 1 つだけ。名前の拡張子は、受ける側（`ExportManager`）が形式に直す。絞り込みの名前の字の制約は `pick_mp3` と同じ（H78）。"""
@@ -399,6 +412,9 @@ class App:
         （画面の側に結んだ受け口は、読み込み直しで消えるため）。1 回目は `start_hook` が結ぶ。"""
         self.window = window
         window.events.loaded += self._on_loaded
+        closing = getattr(window.events, "closing", None)
+        if closing is not None:   # 後始末は窓が消えた後に始まる。閉じ始めた事だけは、ここですぐ知らせる
+            window.events.closing += self.server.begin_close
 
     def _on_loaded(self) -> None:
         self._loads += 1

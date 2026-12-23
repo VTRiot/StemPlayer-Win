@@ -7,6 +7,8 @@
                                    `index.html` だけは、辞書の文を入れ、辞書の全部（JSON）を埋めて出す（`render_index`）
 - GET  `stems/<ジョブの番号>/<名前>` 今のジョブの結果の 5 ファイル（4 本の WAV と meta.json）。親の状態が D か R の間だけ
 - POST `api/pick`                   ファイル選択を開き、選ばれた曲を `select` へ渡す（開く道具は窓の側が `picker` で渡す）
+- GET  `api/settings`               決めてある 2 つのフォルダ {"music_dir": {"path", "found"}, "export_dir": {…}}
+- POST `api/settings_pick`          フォルダを選ぶ窓を出し、選ばれた物を保存する。中身 {"key": "music_dir"|"export_dir"}（パスは受けない）
 - POST `api/start`                  「分離」。中身 {"select_id": 画面が見ていた選曲の番号}
 - POST `api/cancel`                 中止。中身 {"job": ジョブの番号}
 - POST `api/load_report`            読み込みの返事。中身 {"job": ジョブの番号, "ok": 真偽, "message": 原因文か null}
@@ -424,6 +426,12 @@ class SelfTestBench:
         os.replace(tmp, self.result_path)
 
 
+# 設定の窓の経路（自己試験の起動では出さない。使う人の設定を読まない）
+ROUTE_SETTINGS = "settings"
+ROUTE_SETTINGS_PICK = "settings_pick"
+SETTINGS_KEYS = (settings.KEY_MUSIC_DIR, settings.KEY_EXPORT_DIR)
+
+
 class AppServer:
     """配信口。`start()` で 127.0.0.1 の空いた番号を取って待ち受け、`stop()` で止める。"""
 
@@ -493,6 +501,9 @@ class AppServer:
         self.selftest = selftest  # 自己試験の起動のときだけある。無ければ、selftest の経路はどれも 404
         self.web_dir = Path(web_dir) if web_dir else config.REPO_ROOT / cfg["web_dir"]
         self.picker = picker
+        self._folder_picker: Callable[[str | None], str | None] | None = None
+        self._settings_lock = threading.Lock()  # フォルダを選ぶ窓は、同時に 1 つ
+        self._closing = False
         self.token = token or secrets.token_urlsafe(cfg["token_bytes"])
         self._cfg = cfg
         self._httpd: ThreadingHTTPServer | None = None
@@ -505,6 +516,7 @@ class AppServer:
         """待ち受けを始め、画面の入口の URL を返す。"""
         with self._auto_lock:
             self._auto_stopped = False
+        self._closing = False
         self._httpd = ThreadingHTTPServer((HOST, 0), self._make_handler())
         self._thread = threading.Thread(target=self._httpd.serve_forever, args=(self._cfg["poll_sec"],), daemon=True, name="app-server")
         self._thread.start()
@@ -515,6 +527,9 @@ class AppServer:
         """保存の窓（窓の側が持つ）を書き出しの管理へ渡す。"""
         self.export.set_saver(fn)
 
+    def set_folder_picker(self, fn: Callable[[str | None], str | None] | None) -> None:
+        self._folder_picker = fn
+
     def set_multi_picker(self, fn: Callable[[], list[str]] | None) -> None:
         self._multi_picker = fn
 
@@ -523,7 +538,12 @@ class AppServer:
         self._list_save_dialog = save
         self._list_open_dialog = open
 
+    def begin_close(self) -> None:
+        """窓が閉じ始めた合図。後始末（stop）より前に来る。これより後は、設定を保存しない。"""
+        self._closing = True
+
     def stop(self) -> None:
+        self._closing = True
         with self._auto_lock:
             self._auto_stopped = True
             self._auto_epoch += 1
@@ -689,6 +709,50 @@ class AppServer:
             got = bench.syn_bytes(tail[3])
             return None if got is None else (got[0], got[1], len(got[0]))
         return None
+
+    # ------------------------------------------------------------------ 既定のフォルダの設定
+    @staticmethod
+    def _settings_reply() -> dict:
+        return {key: settings.folder_state(key) for key in SETTINGS_KEYS}
+
+    def _settings_pick(self, body: dict | None) -> dict:
+        reason = self._change_folder(body)
+        return {"accepted": reason is None, "reason": reason, "settings": self._settings_reply()}
+
+    def _change_folder(self, body: dict | None) -> str | None:
+        """フォルダを選ばせて保存する。戻り値は断る理由（受けたら None）。"""
+        key = body.get("key") if body is not None else None
+        if key not in SETTINGS_KEYS:
+            return BAD_REQUEST
+        if not self._settings_lock.acquire(blocking=False):
+            return "busy"
+        try:
+            if self._closing:
+                return "closing"
+            if self._folder_picker is None:
+                return "pick_failed"
+            try:
+                current = settings.folder_state(key)
+                chosen = self._folder_picker(current["path"] if current["found"] else settings.user_music_dir())
+                # 結果の 4 本や控えのフォルダを書き出し先にすると、書き出しがいつも断られる
+                managed = bool(chosen) and key == settings.KEY_EXPORT_DIR and self.export._in_managed_dir(Path(chosen))
+            except Exception as e:  # noqa: BLE001
+                self.manager.log.write("folder_pick_failed", error=repr(e))
+                return "pick_failed"
+            if self._closing:  # 閉じている途中に設定だけ変わると、使う人には分からない
+                return "closing"
+            if not chosen:
+                return "dialog_cancelled"
+            if managed:
+                return "in_managed_dir"
+            try:
+                settings.save_dir(key, chosen)
+            except OSError as e:
+                self.manager.log.write("settings_write_failed", error=repr(e))
+                return "write_failed"
+            return None
+        finally:
+            self._settings_lock.release()
 
     # ------------------------------------------------------------------ POST の受け口
     def _post(self, route: str, body: dict) -> bool:
@@ -1379,6 +1443,8 @@ class AppServer:
                 try:
                     if rest == ["api", "state"]:
                         return self._json(app._state_reply())
+                    if rest == ["api", ROUTE_SETTINGS] and app.selftest is None:
+                        return self._json(app._settings_reply())
                     if rest == ["api", "library"]:
                         return self._json(app._library_reply())
                     if rest == ["api", "playlist"]:
@@ -1427,12 +1493,19 @@ class AppServer:
                         rest[1] in POST_ROUTES or rest[1] in EXPORT_POST_ROUTES or rest[1] in MEMORY_POST_ROUTES
                         or rest[1] in LIBRARY_POST_ROUTES or rest[1] in (ROUTE_PLAY_ORIGINAL, ROUTE_RESELECT)
                         or rest[1] in PLAYLIST_POST_ROUTES
+                        or (rest[1] == ROUTE_SETTINGS_PICK and app.selftest is None)
                         or (rest[1] == "selftest_report" and app.selftest is not None)):
                     return self._not_found()
                 route = rest[1]
                 body = self._parse_body(raw)
                 if route in EXPORT_POST_ROUTES:
                     return self._export_reply(route, body)
+                if route == ROUTE_SETTINGS_PICK:
+                    try:
+                        return self._json(app._settings_pick(body))
+                    except Exception as e:  # noqa: BLE001  配信の係を落とさない。原因は記録に残す
+                        app.manager.log.write("server_error", route=route, error=repr(e))
+                        return self._json({"accepted": False}, 500)
                 if (route in LIBRARY_POST_ROUTES or route in PLAYLIST_POST_ROUTES
                         or route in (ROUTE_PLAY_ORIGINAL, ROUTE_RESELECT)):
                     try:

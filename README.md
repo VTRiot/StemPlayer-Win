@@ -29,7 +29,7 @@
 |---|---|
 | OS | Windows 10 または 11 の 64 ビット |
 | WebView2 | Microsoft Edge WebView2 ランタイム（Windows 11 には最初から入っています） |
-| ffmpeg | PATH から呼べること。MP3 の書き出しには、libmp3lame 付きの ffmpeg が要ります（手順 2） |
+| ffmpeg | 無ければインストーラーが入れられます。手で入れる場合は PATH から呼べること。MP3 の書き出しには、libmp3lame 付きの ffmpeg が要ります（手順 2） |
 | 空き容量 | アプリ本体、モデルのデータ（約 84 MB）、分けた曲 1 本あたり約 310 MB |
 | GPU | 要りません。CPU で 1 曲約 2 分半（PC によります）かかり、その間は PC が重くなります |
 
@@ -43,14 +43,14 @@
 
 このインストーラーには署名がありません。そのため、Windows の SmartScreen が「Windows によって PC が保護されました」と出します。「詳細情報」を押し、続けて「実行」を押すと進めます。
 
-インストーラーは、管理者の権限も Python も要りません。入れ先は `%LOCALAPPDATA%\Programs\StemPlayer`（変えられます）です。入れる途中で使用条件（`LICENSE`）が出るので、読んで同意すると進みます。スタートメニューにショートカットが付きます。入れる途中に、フォルダを選ぶ画面が出ます。「曲のフォルダ」と「書き出し先のフォルダ」を選ぶと、曲を選ぶ窓と書き出しの保存の窓が、いつもそのフォルダから始まります（はじめは、どちらも「ミュージック」のフォルダです）。選べる項目は 3 つです。デスクトップのショートカットを作る項目（はじめはチェックなし）、「分離に使うモデルのデータを、いま取る」（既定でチェック済み。手順 4）、最後の画面の「StemPlayer を実行する」です。インストーラーの画面は、英語か日本語です（アプリの画面は英語です）。ffmpeg が PATH に無いときは、最後の画面が知らせます（手順 2）。
+インストーラーは、管理者の権限も Python も要りません。入れ先は `%LOCALAPPDATA%\Programs\StemPlayer`（変えられます）です。入れる途中で使用条件（`LICENSE`）が出るので、読んで同意すると進みます。スタートメニューにショートカットが付きます。入れる途中に、フォルダを選ぶ画面が出ます。「曲のフォルダ」と「書き出し先のフォルダ」を選ぶと、曲を選ぶ窓と書き出しの保存の窓が、いつもそのフォルダから始まります（はじめは、どちらも「ミュージック」のフォルダです）。選べる項目は、デスクトップのショートカットを作る項目（はじめはチェックなし）、「分離に使うモデルのデータを、いま取る」（既定でチェック済み。手順 4）、「曲を読むのに要る ffmpeg を、いま入れる」（ffmpeg が見つからないときだけ出ます。既定でチェック済み。手順 2）、最後の画面の「StemPlayer を実行する」です。インストーラーの画面は、英語か日本語です（アプリの画面は英語です）。入れ終わっても ffmpeg が見つからないときは、最後の画面が知らせます（手順 2）。
 
-消すときは、StemPlayer を閉じてから、Windows の設定の「アプリ」から消します。消えるのは入れ先のフォルダだけです。使っているうちに出来た次の物（`%LOCALAPPDATA%\StemPlayer` の下）は残ります。
+消すときは、StemPlayer を閉じてから、Windows の設定の「アプリ」から消します。消えるのは入れ先のフォルダだけです。ffmpeg は、インストーラーが入れた場合も消しません。使っているうちに出来た次の物（`%LOCALAPPDATA%\StemPlayer` の下）は残ります。
 
 | 残る物 | 中身 |
 |---|---|
 | `_work\stems_cache\` | 分けた結果（1 曲で約 310 MB） |
-| `_work\logs\`、`fetch_model.log`、`launch_error.txt`（出来たときだけ） | 記録 |
+| `_work\logs\`、`fetch_model.log`、`fetch_ffmpeg.log`、`launch_error.txt`（出来たときだけ） | 記録 |
 | `memory.json` | 曲ごとの音量・ミュート・再生位置と、全体の音量・リピートの覚え |
 | `playlists\` | 名前を付けて保存した曲の一覧（`.stemlist`） |
 | `settings.json` | 曲のフォルダと書き出し先のフォルダ |
@@ -59,13 +59,15 @@
 
 ### 手順 2: ffmpeg を入れる
 
-StemPlayer は、MP3・m4a・WAV を読むのに ffmpeg を使います。winget で入れる場合は、PowerShell で次を打ちます。
+StemPlayer は、MP3・m4a・WAV を読むのに ffmpeg を使います。ffmpeg が無い PC では、インストーラーが winget で入れられます（手順 1 の項目。外へ接続して約 115 MB を取ります。配布元の条件 GPL-3.0 に従う物です）。入れられなかったときや、ソースから動かすときは、手で入れます。winget で入れる場合は、PowerShell で次を打ちます（winget が無い・古いときは、Microsoft Store の「アプリ インストーラー」（App Installer）を入れるか更新します）。
 
 ```powershell
-winget install Gyan.FFmpeg
+winget install Gyan.FFmpeg.Essentials
 ```
 
-scoop を使うなら `scoop install ffmpeg` でも入ります。入れた後は、PowerShell を開き直して、`ffmpeg -version` で版が出るのを確かめてください。MP3 を書き出すには、`ffmpeg -encoders` の出力に `libmp3lame` の行が要ります（上の 2 つの入れ方なら入っています）。無いときは、「Export」の窓に「This ffmpeg cannot write MP3 (the libmp3lame encoder is missing). See step 2 in the README」と出ます。WAV の書き出しには要りません。
+winget が使えないときは、https://www.gyan.dev/ffmpeg/builds/ の release essentials の zip を取って展開し、中の `bin` フォルダを利用者の PATH（環境変数の Path）に足します。
+
+scoop を使うなら `scoop install ffmpeg` でも入ります。入れた後は、PowerShell を開き直して、`ffmpeg -version` で版が出るのを確かめてください。MP3 を書き出すには、`ffmpeg -encoders` の出力に `libmp3lame` の行が要ります（ここに書いた入れ方なら入っています）。無いときは、「Export」の窓に「This ffmpeg cannot write MP3 (the libmp3lame encoder is missing). See step 2 in the README」と出ます。WAV の書き出しには要りません。
 
 ### 手順 3: WebView2 を確かめる
 
@@ -107,6 +109,7 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 | <img src="docs/num_03.png" alt="3" width="56"> | **Separate into 4 Stems** | 曲を 4 つのパートに分け始めます（曲を選ぶと出ます）。前に分けた結果が残っている曲は、分け直さずに開きます。 |
 | <img src="docs/num_04.png" alt="4" width="56"> | **Play without separating** | 分けずに、元の曲をそのまま聞きます（曲を選ぶと出ます）。 |
 | <img src="docs/num_05.png" alt="5" width="56"> | **Separated songs** | 分け終えた曲の一覧を開きます（下の「分け終えた曲の窓」）。 |
+| <img src="docs/num_06.png" alt="6" width="56"> | **Settings** | 設定の窓を開きます（下の「設定の窓」）。歯車の絵だけのボタンです。 |
 <!-- /shot -->
 
 #### 分けている間の画面
@@ -128,21 +131,22 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 
 | 番号 | 名前 | 説明 |
 |---|---|---|
-| <img src="docs/num_01.png" alt="1" width="56"> | **Export** | いまの混ぜ方を、MP3 か WAV のファイルにします（下の「書き出しの窓」）。 |
-| <img src="docs/num_02.png" alt="2" width="56"> | **Separated songs** | 分け終えた曲の一覧を開きます。 |
-| <img src="docs/num_03.png" alt="3" width="56"> | **Open Another Song** | 別の曲のファイルを選ぶ窓を開きます。曲を選ぶと、曲を選ぶ画面に移ります。 |
-| <img src="docs/num_04.png" alt="4" width="56"> | **Vocals**・**Drums**・**Bass**・**Other** | 分けた 4 つのパートです（ボーカル・ドラム・ベース・その他）。 |
-| <img src="docs/num_05.png" alt="5" width="56"> | **Mute** | そのパートだけを消します（赤い間は消えています）。もう一度押すと、前の音量に戻ります。 |
-| <img src="docs/num_06.png" alt="6" width="56"> | パートの音量 | そのパートの音量を 0〜100% で変えます。 |
-| <img src="docs/num_07.png" alt="7" width="56"> | **Master Volume** | 全体の音量を 0〜200% で変えます。100% を超えると、音が割れることがあります。 |
-| <img src="docs/num_08.png" alt="8" width="56"> | **Speed** | 再生の速さを 50〜150% で変えます。音の高さは変わりません。 |
-| <img src="docs/num_09.png" alt="9" width="56"> | **100%** | 速さを、元の 100% に戻します（速さを変えている間だけ出ます）。 |
-| <img src="docs/num_10.png" alt="10" width="56"> | 再生位置のバー | つまみを動かすと、好きな所へ飛べます。A と B の札は、繰り返す区間です。 |
-| <img src="docs/num_11.png" alt="11" width="56"> | **Set A**・**Set B** | いまの位置を、繰り返す区間の始め（A）・終わり（B）にします。 |
-| <img src="docs/num_12.png" alt="12" width="56"> | **Clear** | 区間を消して、繰り返しをやめます。 |
-| <img src="docs/num_13.png" alt="13" width="56"> | **Previous**・**Next** | 曲の一覧の、前の曲・次の曲へ移ります（Shuffle の時は、前に鳴らした曲・順不同の次の曲）。動ける先が無い時は押せません。 |
-| <img src="docs/num_14.png" alt="14" width="56"> | **Play**・**Pause** | 鳴らします。鳴っている間は「Pause」に替わり、押すと一時停止します。 |
-| <img src="docs/num_15.png" alt="15" width="56"> | **Repeat: Off**・**Repeat All**・**Repeat One**・**Shuffle** | 押すたびに、切 → 全曲 → 単曲 → ランダムの順に替わります。 |
+| <img src="docs/num_01.png" alt="1" width="56"> | **Settings** | 設定の窓を開きます（下の「設定の窓」）。歯車の絵だけのボタンです。 |
+| <img src="docs/num_02.png" alt="2" width="56"> | **Export** | いまの混ぜ方を、MP3 か WAV のファイルにします（下の「書き出しの窓」）。 |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Separated songs** | 分け終えた曲の一覧を開きます。 |
+| <img src="docs/num_04.png" alt="4" width="56"> | **Open Another Song** | 別の曲のファイルを選ぶ窓を開きます。曲を選ぶと、曲を選ぶ画面に移ります。 |
+| <img src="docs/num_05.png" alt="5" width="56"> | **Vocals**・**Drums**・**Bass**・**Other** | 分けた 4 つのパートです（ボーカル・ドラム・ベース・その他）。 |
+| <img src="docs/num_06.png" alt="6" width="56"> | **Mute** | そのパートだけを消します（赤い間は消えています）。もう一度押すと、前の音量に戻ります。 |
+| <img src="docs/num_07.png" alt="7" width="56"> | パートの音量 | そのパートの音量を 0〜100% で変えます。 |
+| <img src="docs/num_08.png" alt="8" width="56"> | **Master Volume** | 全体の音量を 0〜200% で変えます。100% を超えると、音が割れることがあります。 |
+| <img src="docs/num_09.png" alt="9" width="56"> | **Speed** | 再生の速さを 50〜150% で変えます。音の高さは変わりません。 |
+| <img src="docs/num_10.png" alt="10" width="56"> | **100%** | 速さを、元の 100% に戻します（速さを変えている間だけ出ます）。 |
+| <img src="docs/num_11.png" alt="11" width="56"> | 再生位置のバー | つまみを動かすと、好きな所へ飛べます。A と B の札は、繰り返す区間です。 |
+| <img src="docs/num_12.png" alt="12" width="56"> | **Set A**・**Set B** | いまの位置を、繰り返す区間の始め（A）・終わり（B）にします。 |
+| <img src="docs/num_13.png" alt="13" width="56"> | **Clear** | 区間を消して、繰り返しをやめます。 |
+| <img src="docs/num_14.png" alt="14" width="56"> | **Previous**・**Next** | 曲の一覧の、前の曲・次の曲へ移ります（Shuffle の時は、前に鳴らした曲・順不同の次の曲）。動ける先が無い時は押せません。 |
+| <img src="docs/num_15.png" alt="15" width="56"> | **Play**・**Pause** | 鳴らします。鳴っている間は「Pause」に替わり、押すと一時停止します。 |
+| <img src="docs/num_16.png" alt="16" width="56"> | **Repeat: Off**・**Repeat All**・**Repeat One**・**Shuffle** | 押すたびに、切 → 全曲 → 単曲 → ランダムの順に替わります。 |
 <!-- /shot -->
 
 #### 曲の一覧（窓の左）
@@ -195,6 +199,18 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 | <img src="docs/num_06.png" alt="6" width="56"> | **Close** | この窓を閉じます。 |
 <!-- /shot -->
 
+#### 設定の窓
+
+<!-- shot:settings -->
+<img src="docs/screen_settings.png" alt="設定の窓" width="820">
+
+| 番号 | 名前 | 説明 |
+|---|---|---|
+| <img src="docs/num_01.png" alt="1" width="56"> | 曲のフォルダ（Songs folder）の **Change…** | 曲を選ぶ窓が、いつもこのフォルダから始まるようにします。選ぶとすぐ保存されます。 |
+| <img src="docs/num_02.png" alt="2" width="56"> | 書き出し先のフォルダ（Export folder）の **Change…** | 書き出しの保存の窓が、いつもこのフォルダから始まるようにします。選ぶとすぐ保存されます。 |
+| <img src="docs/num_03.png" alt="3" width="56"> | **Close** | この窓を閉じます（Esc でも閉じます）。 |
+<!-- /shot -->
+
 ### 使う順番と細かい動き
 
 曲を選んだら、「Separate into 4 Stems」のほかに「Play without separating」も押せます。分離を待たずに、元の曲をそのまま聞けます。この間は、パートごとの音量とミュート、書き出しは使えません。全体の音量、速さ、区間、リピートは使えます。パートを分けたくなったら、「Separate」で選ぶ画面へ戻り、「Separate into 4 Stems」を押します。
@@ -227,9 +243,10 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
    - 曲は、ファイルの中身で見分けます。同じ曲を別のフォルダや別の名前へ写しても、前の音量と位置が付きます。同じ名前でも中身が違う曲には付きません。
    - 覚えた値は、つまみを動かした少し後・一時停止した時・鳴らしている間は約 5 秒ごと・別の曲を開く時に保存します。窓を閉じる直前の数秒の動きは、保存に間に合わない事があります。保存先は `%LOCALAPPDATA%\StemPlayer\memory.json` です（最大 200 曲。古い曲から忘れます）。このファイルを消すと、覚えた値が全部消えます。
 5. 別の曲は「Open Another Song」から。
-6. 画面で合わせた混ぜ方を、1 本のファイルにして持ち出せます。曲の画面の上の「Export」を押すと、窓が出ます。窓に、いまの混ぜ方（4 パートの割合・ミュート・全体の音量）が出ます。形式（MP3 か WAV）を選び、「Choose…」で保存する場所と名前を決めて、「Export」を押します。進み具合の帯が出て、「Cancel」でやめられます。終わると「Export finished」と出来た場所が出ます。「Open folder」を押すと、出来たファイルを選んだ状態で、そのフォルダがエクスプローラーで開きます。失敗したときは、原因の文が出ます。窓を開いたままスライダーを動かすと、窓の混ぜ方も変わり、次に書き出すファイルもその混ぜ方になります。聞いている音と同じ混ぜ方で、4 本を足して 1 本にします。全体の音量を 100% より上げて音が大きすぎる所が在ったときは、切り落として書き出し、終わりに知らせます。書き出している間も、曲は鳴らせます。A と B で区間を置いてある時は、窓の「Export only the chosen section」を押して入にすると、A から B までだけを書き出します（曲の前後の要らない音を切るのに使えます）。窓に、区間の始め・終わり・長さが出ます。窓を開き直すと切に戻り、切のままなら曲の全部を書き出します。MP3 は 320 kbps、WAV は 16 bit です。MP3 には ffmpeg の MP3 の書き出し口（libmp3lame）が要ります（手順 2）。この機能が使えない版では、「Export」のボタンが押せず、鍵の印と「Not available」が出ます。
+6. 画面で合わせた混ぜ方を、1 本のファイルにして持ち出せます。曲の画面の上の「Export」を押すと、窓が出ます。窓に、いまの混ぜ方（4 パートの割合・ミュート・全体の音量）が出ます。形式（MP3 か WAV）を選び、「Choose…」で保存する場所と名前を決めて、「Export」を押します。進み具合の帯が出て、「Cancel」でやめられます。終わると「Export finished」と出来た場所が出ます。「Open folder」を押すと、出来たファイルを選んだ状態で、そのフォルダがエクスプローラーで開きます。失敗したときは、原因の文が出ます。この窓は Esc でも閉じられます（書き出し中の Esc は、書き出しをやめます）。窓を開いている間は、後ろのスライダーは動かせません。混ぜ方を変えたいときは、窓を閉じて直してから、もう一度「Export」を押します。聞いている音と同じ混ぜ方で、4 本を足して 1 本にします。全体の音量を 100% より上げて音が大きすぎる所が在ったときは、切り落として書き出し、終わりに知らせます。鳴らしていた曲は、書き出している間も鳴り続けます。A と B で区間を置いてある時は、窓の「Export only the chosen section」を押して入にすると、A から B までだけを書き出します（曲の前後の要らない音を切るのに使えます）。窓に、区間の始め・終わり・長さが出ます。窓を開き直すと切に戻り、切のままなら曲の全部を書き出します。MP3 は 320 kbps、WAV は 16 bit です。MP3 には ffmpeg の MP3 の書き出し口（libmp3lame）が要ります（手順 2）。この機能が使えない版では、「Export」のボタンが押せず、鍵の印と「Not available」が出ます。
 
 7. 分け終えた曲は、「Separated songs」の窓にまとまります。曲を選ぶ画面と曲の画面の「Separated songs」のボタンで開きます。上の欄に打つと、曲名・アーティスト・アルバム・フォルダの名前で絞れます。言葉を空白で区切ると、全部に当たる曲だけが残ります（ひらがなとカタカナ、大文字と小文字は区別しません。漢字の読みでは探せません）。
+   - この窓は Esc でも閉じます（上の欄で打っていて字が在るときは、先に字を消します。消す前の確かめは、Esc で一覧へ戻ります）。重ねて出るほかの窓や確かめも、Esc で閉じられます。
    - 上に、曲の数と合計の大きさが出ます。合計が 6 GB を超えると、注意の文が出ます（自動では消しません）。
    - 「Open」で、分け直さずに開きます（開いただけでは鳴りません）。「Add to list」で、曲の一覧に足します。
    - 「Delete」を押すと確かめが出て、もう一度「Delete」を押すと、その曲の分けた結果を消します。元の曲のファイルと、覚えた音量・位置は残ります。いま開いている曲の結果は消せません。
@@ -237,7 +254,7 @@ Windows 11 には最初から入っています。Windows 10 で窓が開かな�
 
 分けた結果は、`_work\stems_cache\`（インストーラーで入れた版では `%LOCALAPPDATA%\StemPlayer\_work\stems_cache\`）の下に曲ごとに残ります（1 曲で約 310 MB）。要らなくなったら、「Separated songs」の窓の「Delete」で消してください。フォルダを直接消すときは、StemPlayer を閉じてから `stems_cache` を消します。`_work\stems\` は作業用で、起動のたびに中身が消えます。
 
-既定のフォルダを後から変えるには、インストーラーをもう一度実行するか、`%LOCALAPPDATA%\StemPlayer\settings.json` を書き換えます（`music_dir` が曲のフォルダ、`export_dir` が書き出し先のフォルダ）。アプリの中の設定の画面は、まだありません。
+既定のフォルダを後から変えるには、歯車のボタン（「Settings」。曲の画面では「Export」の左、曲を選ぶ画面では右上）を押します。「Songs folder」か「Export folder」の「Change…」でフォルダを選ぶと、すぐ保存され、次に開く窓から効きます。
 
 ## 使ってよい曲の注意
 
@@ -451,7 +468,7 @@ StemPlayer が動いていないときは、作るだけで、起こしません
 | 出たもの | 原因と直し方 |
 |---|---|
 | SmartScreen が「Windows によって PC が保護されました」と出す | インストーラーに署名が無いためです。「詳細情報」→「実行」で進めます（手順 1） |
-| 「ffmpeg was not found. See step 2 in the README」 | ffmpeg が PATH にありません。手順 2 をやり直し、PowerShell を開き直してください |
+| 「ffmpeg was not found. See step 2 in the README」 | ffmpeg が見つかりません。手順 2 で入れてから、StemPlayer を開き直してください（ソースから動かすときは、PowerShell も開き直します） |
 | 「The model data is missing. Run step 4 in the README (`fetch-model`)」 | モデルのデータがありません。手順 4 を実行してください。`TORCH_HOME` を変えたなら、取ったときと同じ値で起動してください |
 | 手順 4 で「Could not fetch the weights」 | ネット接続を確かめて、もう一度実行してください |
 | ソース手順 3 で torch が見つからない | PyTorch の CPU 版の置き場へ接続できていません。ネット接続を確かめて、そのままもう一度実行してください |

@@ -67,6 +67,7 @@ def test_pick_many_without_window_returns_empty_list(kit, tmp_path):
 def test_app_registers_pick_many_using_existing_server_factory_signature(kit):
     manager = kit.manager()
     registrations = []
+    folder_registrations = []
     factory_calls = []
 
     class Server:
@@ -75,6 +76,9 @@ def test_app_registers_pick_many_using_existing_server_factory_signature(kit):
 
         def set_multi_picker(self, picker):
             registrations.append(picker)
+
+        def set_folder_picker(self, picker):
+            folder_registrations.append(picker)
 
         def set_list_dialogs(self, save, open):  # noqa: A002  一覧のファイルの窓（ここでは見ない）
             pass
@@ -86,3 +90,4 @@ def test_app_registers_pick_many_using_existing_server_factory_signature(kit):
     app = main.App(manager, FakeWv([]), server_factory=server_factory)
     assert factory_calls == [(manager, app.pick_mp3)]
     assert registrations == [app.pick_many]
+    assert folder_registrations == [app.pick_folder]

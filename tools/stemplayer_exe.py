@@ -8,6 +8,10 @@
      一時フォルダを探す道具は、ほかが使えないと起こした所へ戻り、そこへ試しのファイルを書くので、束の中へ書きうる）。候補が 1 つでも取れれば、起動は止めない。
      候補が 1 つも取れなければ、束の中へ書かないために、環境変数を置かず・何も書かず・stemcore も app も読み込まずに、終了コード EXIT_STARTUP_FAILED で起動をやめる。
      後に読む人（launcher・stemcore.config・子）は、環境変数の値をそのまま使う（読めたかどうか・フォルダの有無で根を選び直さない）。
+     書く根を決めた後・stemcore と app を読み込む前に、ffmpeg が PATH に無ければ、見つかったフォルダを PATH に足す（親も子も。
+     入れた直後は、起こした側の PATH が古いままのことがある）。
+     先頭の引数が --setup-ffmpeg（ffmpeg が使えなければ winget で入れる）・--check-ffmpeg（使えるかを終了コードで返す。何も書かない）なら、
+     それだけをして終わる（インストーラーが呼ぶ。stemcore も app も読み込まず、窓を出さない）。
   2. 先頭の引数が --stemcore-child なら、残りを stemcore.cli へ渡して、その終了コードで終わる（分離の子。通知は本物の標準出力へだけ）
   3. それ以外は、launcher（tools/launch_stemplayer.py の main）と同じ道で app.main を起こす。引数のうちパスを取る物（PATH_FLAGS）の値は、
      launcher が作業フォルダを書く根へ替える前に、起こした所で絶対にする（相対の曲のパスが「曲が無い」にならない）
@@ -19,6 +23,8 @@ exe かどうかの見分け・LOCALAPPDATA を書いてよいのは、このフ
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
 import time
 import traceback
@@ -34,6 +40,23 @@ HOME_LOCAL_PARTS = ("AppData", "Local")   # 【根拠】Windows の既定の LOC
 PATH_FLAGS = ("--open", "--restore", "--selftest", "--selftest-out", "--selftest-song")   # app/main.py の parse_args のうち、パスを取る引数（同じ一覧である事は試験で見る）
 STARTUP_ERROR_NAME = "launch_error.txt"  # launcher の次の置き場（tools/launch_stemplayer.py の FALLBACK_LOG）と同じ名前
 EXIT_STARTUP_FAILED = 1   # 立ち上がりの失敗の終了コード（0 でなければよい。launcher の「起こせなかった」と同じ値にそろえる）。書く根が決まらないときもこれ（何も書かずに終わる）
+FFMPEG_EXE = "ffmpeg.exe"
+# Windows に覚えられている Path の置き場（利用者の分・機械の分の順）。winreg の定数の名前と、キー
+ENV_REGISTRY_KEYS = (("HKEY_CURRENT_USER", "Environment"),
+                     ("HKEY_LOCAL_MACHINE", r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"))
+WINGET_LINKS_PARTS = ("Microsoft", "WinGet", "Links")   # 【根拠】winget の持ち運び型の物の呼び出し口（LOCALAPPDATA の下）
+WINGET_ALIAS_PARTS = ("Microsoft", "WindowsApps", "winget.exe")   # PATH に無いときの winget の別名の置き場（LOCALAPPDATA の下）
+SETUP_FLAG = "--setup-ffmpeg"
+CHECK_FLAG = "--check-ffmpeg"
+FFMPEG_LOG_NAME = "fetch_ffmpeg.log"   # インストーラーの知らせが指す名前（installer/StemPlayer.iss）
+FFMPEG_SETUP_TIMEOUT_SEC = 900   # 【仮置き】約 115 MB は 1 Mbps でほぼ 15 分。遅い回線で時間切れになると言われたら見直す
+# Essentials: 取る量が小さく、読む形式と libmp3lame が入っている
+WINGET_INSTALL_ARGS = ("install", "--id", "Gyan.FFmpeg.Essentials", "-e", "--source", "winget", "--scope", "user",
+                       "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity")
+SETUP_OK = 0
+SETUP_NO_WINGET = 3
+SETUP_TIMED_OUT = 4
+SETUP_NOT_FOUND = 5
 
 
 class NoDataRootError(RuntimeError):
@@ -81,6 +104,154 @@ def ensure_data_root_env(environ: MutableMapping[str, str] | None = None, home: 
     root = decide_data_root(environ, home)
     environ[ENV_DATA_ROOT] = str(root)
     return root
+
+
+def split_path_value(value: str) -> list[str]:
+    """PATH の形の値を分ける。引用符の中の区切りでは分けず、引用符は落とす。"""
+    out, cur, quoted = [], "", False
+    for ch in value:
+        if ch == '"':
+            quoted = not quoted
+        elif ch == os.pathsep and not quoted:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    out.append(cur)
+    return [d.strip() for d in out]
+
+
+def _has_ffmpeg(directory: str) -> bool:
+    try:
+        return os.path.isfile(os.path.join(directory, FFMPEG_EXE))
+    except (OSError, ValueError):
+        return False
+
+
+def _ffmpeg_candidate_dirs(environ: MutableMapping[str, str]) -> list[str]:
+    """PATH に無いときに探すフォルダ（先に見る順）。読めない置き場は飛ばす。"""
+    out: list[str] = []
+    try:
+        import winreg
+
+        for hive, key in ENV_REGISTRY_KEYS:
+            try:
+                with winreg.OpenKey(getattr(winreg, hive), key) as handle:
+                    value = winreg.QueryValueEx(handle, "Path")[0]
+                out.extend(split_path_value(winreg.ExpandEnvironmentStrings(value)))
+            except (OSError, TypeError):
+                continue
+    except ImportError:   # Windows でない
+        pass
+    local = environ.get(ENV_LOCALAPPDATA)
+    if local:
+        out.append(os.path.join(local, *WINGET_LINKS_PARTS))
+    return out
+
+
+def usable_ffmpeg(environ: MutableMapping[str, str]) -> str | None:
+    """アプリと同じ探し方（shutil.which）で見つかる ffmpeg の絶対パス。相対で見つかる物は、作業フォルダが替わると見失うので「無い」。"""
+    try:
+        path = environ.get("PATH", "")
+        found = shutil.which("ffmpeg", path=path)
+        if found and os.path.dirname(found) == os.curdir:
+            # Windows の which は起こした所を先に見る。アプリは作業フォルダを替えるので、その物は数えず、PATH の項目だけを順に見る
+            found = next((hit for d in path.split(os.pathsep)
+                          if Path(d).is_absolute() and (hit := shutil.which(os.path.join(d, FFMPEG_EXE)))), None)
+        return found if found and Path(found).is_absolute() else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def ensure_ffmpeg_path(environ: MutableMapping[str, str] | None = None, extra_dirs: list[str] | None = None) -> str | None:
+    """ffmpeg が使えないときだけ、足すと使えるようになる最初のフォルダを PATH の末尾に足して返す。足さなければ None。
+    例外は出さない（起動を止めない。ffmpeg が無い事は、曲を読むときに画面が知らせる）。"""
+    try:
+        environ = os.environ if environ is None else environ
+        if usable_ffmpeg(environ):
+            return None
+        before = environ.get("PATH")
+        candidates = _ffmpeg_candidate_dirs(environ) if extra_dirs is None else extra_dirs
+    except Exception:  # noqa: BLE001
+        return None
+    for d in candidates:
+        try:   # 1 つの候補の失敗で、後の候補を飛ばさない
+            # ドライブか UNC まで揃った物だけ（C:bin や \bin は、起こした所で指す先が変わる）
+            if not (Path(d).is_absolute() and _has_ffmpeg(d)):
+                continue
+            environ["PATH"] = f"{before.rstrip(os.pathsep)}{os.pathsep}{d}" if before else d
+            if usable_ffmpeg(environ):
+                return d
+            # 足しても見つからない（; を含むフォルダなど）。元に戻して次へ
+            if before is None:
+                del environ["PATH"]
+            else:
+                environ["PATH"] = before
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def _winget_command(environ: MutableMapping[str, str]) -> list[str] | None:
+    found = shutil.which("winget", path=environ.get("PATH", ""))
+    if found and Path(found).is_absolute():
+        return [found]
+    local = environ.get(ENV_LOCALAPPDATA)
+    return [os.path.join(local, *WINGET_ALIAS_PARTS)] if local else None
+
+
+def _write_log(log, text: str) -> None:  # noqa: ANN001
+    """記録が書けなくても、入れる仕事は続ける。"""
+    if log is None:
+        return
+    try:
+        log.write((text + "\n").encode("utf-8", errors="replace"))
+        log.flush()   # 同じファイルへ書く winget より先に出す
+    except OSError:
+        pass
+
+
+def setup_ffmpeg(root: Path, environ: MutableMapping[str, str] | None = None, extra_dirs: list[str] | None = None,
+                 winget: list[str] | None = None, timeout: float = FFMPEG_SETUP_TIMEOUT_SEC, suspend: bool = True) -> int:
+    """ffmpeg が使えなければ winget で入れる。成否は、終わった後に使えるかだけで決める（winget の終了コードは記録だけ）。
+    winget は引数の並びで起こす（cmd を通すと、パスの %…% が書き換わる）。"""
+    environ = os.environ if environ is None else environ
+    try:
+        Path(root).mkdir(parents=True, exist_ok=True)
+        log = open(Path(root) / FFMPEG_LOG_NAME, "wb")   # noqa: SIM115  毎回書き直す
+    except OSError:
+        log = None
+    try:
+        code = _install_ffmpeg(log, environ, extra_dirs, winget, timeout, suspend)
+        _write_log(log, {SETUP_OK: "結果: ffmpeg は使える", SETUP_NO_WINGET: "結果: winget を起こせない",
+                         SETUP_TIMED_OUT: "結果: 時間切れ", SETUP_NOT_FOUND: "結果: ffmpeg が見つからない"}[code])
+        return code
+    finally:
+        if log is not None:
+            log.close()
+
+
+def _install_ffmpeg(log, environ, extra_dirs, winget, timeout, suspend) -> int:  # noqa: ANN001
+    ensure_ffmpeg_path(environ, extra_dirs)
+    if usable_ffmpeg(environ):
+        return SETUP_OK
+    head = _winget_command(environ) if winget is None else winget
+    if not head:
+        return SETUP_NO_WINGET
+    cmd = [*head, *WINGET_INSTALL_ARGS]
+    _write_log(log, "命令: " + " ".join(cmd))
+    import proctree
+
+    try:
+        rc = proctree.run_tree(cmd, subprocess.DEVNULL if log is None else log, timeout, suspend)
+    except OSError as e:
+        _write_log(log, f"起こせなかった: {e}")
+        return SETUP_NO_WINGET
+    _write_log(log, f"時間切れ（{timeout} 秒）。子孫ごと止めた" if rc is None else f"終了コード: {rc}")
+    ensure_ffmpeg_path(environ, extra_dirs)
+    if usable_ffmpeg(environ):
+        return SETUP_OK
+    return SETUP_TIMED_OUT if rc is None else SETUP_NOT_FOUND
 
 
 def record_startup_failure(root: Path) -> None:
@@ -143,11 +314,21 @@ def run_app(args: list[str]) -> int:
 
 def main(argv: list[str] | None = None, environ: MutableMapping[str, str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == [CHECK_FLAG]:   # 書く根も決めない（フォルダを作らない・何も書かない）
+        env = os.environ if environ is None else environ
+        ensure_ffmpeg_path(env)
+        return 0 if usable_ffmpeg(env) else 1
     try:
         root = ensure_data_root_env(environ)
     except NoDataRootError:   # 書く根が決まらない。環境変数を置かず・何も書かず・stemcore も app も読み込まずに、起動をやめる
         return EXIT_STARTUP_FAILED
     try:
+        if argv[:1] == [SETUP_FLAG]:
+            import proctree
+
+            proctree.reset_dll_dir()
+            return setup_ffmpeg(root, environ, suspend=proctree.hold_tree() is not None)
+        ensure_ffmpeg_path(environ)
         if argv[:1] == [CHILD_FLAG]:
             return run_child(argv[1:])
         return run_app(absolutize_path_args(argv))

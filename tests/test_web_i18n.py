@@ -90,6 +90,12 @@ ADDED_SINCE_BASE = {
         "左の柱の曲の一覧（P2-6b 段 4a）。見出し・文・ボタンの全部",
     "html/body/div#library-dialog":
         "分離済みの曲の窓（P2-6a-4a）。画面の中央の重ねる窓。中の部品の全部",
+    "html/body/section#screen-select/button#btn-settings-select":
+        "既定のフォルダの設定の窓を開く歯車（040。選ぶ画面）",
+    "html/body/section#screen-main/header.top/button#btn-settings-main":
+        "既定のフォルダの設定の窓を開く歯車（040。メイン画面の Export の左）",
+    "html/body/div#settings-dialog":
+        "既定のフォルダの設定の窓（040）。中の部品の全部",
 }
 
 
@@ -718,6 +724,9 @@ def test_added_since_base_covers_only_the_named_elements():
              {"where": "html/body/section#screen-main/div.original-actions/p#tracks-note", "text": "o"},
              {"where": "html/body/section#screen-main/div.original-actions/button#btn-split-now", "text": "p"},
              {"where": "html/body/aside#side/button#playlist-pick", "text": "q"},
+             {"where": "html/body/section#screen-select/button#btn-settings-select@title", "text": "t"},
+             {"where": "html/body/section#screen-main/header.top/button#btn-settings-main@title", "text": "u"},
+             {"where": "html/body/div#settings-dialog/div.modal-card/h2.modal-title", "text": "v"},
              {"where": "html/body/section#screen-main/footer.transport/button#btn-prev", "text": "r"},
              {"where": "html/body/section#screen-main/footer.transport/button#btn-next", "text": "s"}]
     # 隣の要素（再生ボタン・バー）は、足した要素の頭に当たらない
