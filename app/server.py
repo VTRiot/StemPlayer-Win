@@ -776,7 +776,7 @@ class AppServer:
         if route == ROUTE_MEMORY_SAVE:
             # 値の検査は覚えの部品（読む時と同じ関数）が行う。書けない・形が悪い → 偽（500 にしない）。状態・epoch には触らない
             try:
-                return bool(self.memory.save(body.get("key"), body.get("song"), body.get("prefs")))
+                return bool(self.memory.save(body.get("key"), body.get("song"), body.get("prefs"), body.get("order")))
             except Exception as e:  # noqa: BLE001  部品が握りつぶすはずだが、配信の係を落とさない
                 mgr.log.write("memory_save_failed", error=repr(e))
                 return False

@@ -107,11 +107,10 @@ async function open(h, job, sourceKind) {
   await finishLoad(h, await beginLoad(h, job, sourceKind));
 }
 
-function checkLoad(h, from, { head, autoplay }) {
+function checkLoad(h, from, { autoplay }) {
   const calls = last(h).calls.slice(from);
-  assert.deepEqual(calls.filter(([name]) => name === 'seek'), head ? [] : [['seek', POSITION]]);
   assert.equal(calls.filter(([name]) => name === 'play').length, autoplay ? 1 : 0);
-  assert.equal(last(h).positionFrames(), head ? 0 : POSITION);
+  assert.equal(last(h).positionFrames(), 0);
 }
 
 async function ask(h, port = ports[0], args = port[2]) {
@@ -260,11 +259,11 @@ for (const [state, autoplay] of [['playing', true], ['paused', false], ['stopped
     const pending = await ask(h);
     const count = last(h)?.calls.length ?? 0;
     await open(h, 2);
-    checkLoad(h, h.mixers.length === 1 && state === 'no mixer' ? 0 : count, { head: true, autoplay });
+    checkLoad(h, h.mixers.length === 1 && state === 'no mixer' ? 0 : count, { autoplay });
     await reply(h, pending, OPEN);
     const next = last(h).calls.length;
     await open(h, 3);
-    checkLoad(h, next, { head: false, autoplay: false });
+    checkLoad(h, next, { autoplay: false });
   });
 }
 
@@ -292,7 +291,7 @@ for (const [source, fails] of [['stems', false], ['original', false], ['stems', 
     };
     await finishLoad(h, entry);
     assert.deepEqual(order, ['load', 'play']);
-    checkLoad(h, count, { head: true, autoplay: true });
+    checkLoad(h, count, { autoplay: true });
     if (source === 'stems') {
       assert.deepEqual(h.view().gains, GAINS);
       assert.deepEqual(h.view().muted, MUTED);
@@ -315,7 +314,7 @@ test('D3 load failure clears the mark', async (t) => {
   await h.replyPost(REPORT);
   const count = last(h).calls.length;
   await open(h, 3);
-  checkLoad(h, count, { head: false, autoplay: false });
+  checkLoad(h, count, { autoplay: false });
 });
 
 test('D4 same-job reload restores memory and preserves mark for another job', async (t) => {
@@ -325,16 +324,16 @@ test('D4 same-job reload restores memory and preserves mark for another job', as
   await h.poll(st('S'));
   let count = last(h).calls.length;
   await open(h, 1);
-  checkLoad(h, count, { head: false, autoplay: false });
+  checkLoad(h, count, { autoplay: false });
   count = last(h).calls.length;
   await open(h, 2);
-  checkLoad(h, count, { head: true, autoplay: true });
+  checkLoad(h, count, { autoplay: true });
 });
 
-test('D4 no playlist: ordinary load restores position without playing', async (t) => {
+test('D4 no playlist: ordinary load starts at zero without playing', async (t) => {
   const h = await setup(t, 'A');
   await open(h, 1);
-  checkLoad(h, 0, { head: false, autoplay: false });
+  checkLoad(h, 0, { autoplay: false });
 });
 
 for (const playing of [false, true]) {
@@ -353,7 +352,7 @@ for (const playing of [false, true]) {
     assert.equal(last(h).pos, 0);
     const next = last(h).calls.length;
     await open(h, 2);
-    checkLoad(h, next, { head: false, autoplay: false });
+    checkLoad(h, next, { autoplay: false });
   });
 }
 
@@ -378,7 +377,7 @@ for (const [reason, note] of [
     assert.equal(h.view().playlistNote, note);
     const count = last(h).calls.length;
     await open(h, 2);
-    checkLoad(h, count, { head: false, autoplay: false });
+    checkLoad(h, count, { autoplay: false });
   });
 }
 
@@ -510,7 +509,7 @@ for (const [method, path, state] of [
     assert.equal(h.posts(path).length, before + 1);
     const count = last(h)?.calls.length ?? 0;
     await open(h, 2);
-    checkLoad(h, count, { head: false, autoplay: false });
+    checkLoad(h, count, { autoplay: false });
     await h.replyPost(path);
     await action;
     assert.equal(h.posts('api/start').length, h.expectedStarts);
@@ -524,7 +523,7 @@ test('D6.06 timeout followed by parent load uses mark', async (t) => {
   await timeout(h, await ask(h));
   const count = last(h).calls.length;
   await open(h, 2);
-  checkLoad(h, count, { head: true, autoplay: true });
+  checkLoad(h, count, { autoplay: true });
 });
 
 test('D6.07 next after timeout replaces mark with current autoplay', async (t) => {
@@ -535,7 +534,7 @@ test('D6.07 next after timeout replaces mark with current autoplay', async (t) =
   await reply(h, await ask(h), OPEN);
   const count = last(h).calls.length;
   await open(h, 2);
-  checkLoad(h, count, { head: true, autoplay: false });
+  checkLoad(h, count, { autoplay: false });
 });
 
 test('D6.08 manual open while accepted advance is loading clears mark', async (t) => {
@@ -549,7 +548,7 @@ test('D6.08 manual open while accepted advance is loading clears mark', async (t
   assert.equal(h.posts('api/pick').length, 1);
   const count = last(h).calls.length;
   await open(h, 3);
-  checkLoad(h, count, { head: false, autoplay: false });
+  checkLoad(h, count, { autoplay: false });
   await h.replyPost('api/pick');
   await pick;
 });
@@ -686,18 +685,18 @@ for (const empty of [false, true]) {
 
 
 // ---- R の読み込み中の次へ・読み込み失敗・時間切れの後の頼み ----
-test('R1 next while R is loading: the source job load keeps its memory, the destination starts at head', async (t) => {
+test('R1 next while R is loading: source and destination start at head with saved mix', async (t) => {
   const h = await setup(t);
   const src = await beginLoad(h, 2, 'stems', 'R');
   const pending = await ask(h);
   assert.deepEqual(pending.request.body, { job: 2, dir: 'next', from: 'button', mode: 'off' });
   let count = last(h).calls.length;
   await finishLoad(h, src, false);   // R の読み込みは、親へ済んだを返さない（D6.08 と同じ筋）
-  checkLoad(h, count, { head: false, autoplay: false });
+  checkLoad(h, count, { autoplay: false });
   await reply(h, pending, OPEN);
   count = last(h).calls.length;
   await open(h, 3);
-  checkLoad(h, count, { head: true, autoplay: false });
+  checkLoad(h, count, { autoplay: false });
 });
 
 test('R2 load failure before an open reply still starts advance waiting', async (t) => {
@@ -723,5 +722,5 @@ test('R3 refusal end after a timed-out ended request clears every mark', async (
   await reply(h, again, deny('end'));
   const count = last(h).calls.length;
   await open(h, 2);
-  checkLoad(h, count, { head: false, autoplay: false });
+  checkLoad(h, count, { autoplay: false });
 });

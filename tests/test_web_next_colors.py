@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "app/web"
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 TARGETS = ("btn-pick", "btn-library-select", "playlist-open-file")
+MAIN = ("btn-open-other", "btn-library-main")
 
 PROBE = r"""
 const sheet = document.querySelector('link[rel=stylesheet]');
@@ -25,6 +26,7 @@ const props = ['backgroundColor', 'color', 'borderTopColor', 'opacity',
                'fontWeight', 'backgroundImage', 'borderTopWidth', 'borderRadius'];
 const tokens = ['--next-song', '--next-library', '--next-list'];
 const ids = ['btn-pick', 'btn-library-select', 'playlist-open-file'];
+const mainIds = ['btn-open-other', 'btn-library-main'];
 const srgb = color => {
     pixel.clearRect(0, 0, 1, 1);
     pixel.fillStyle = color;
@@ -77,7 +79,8 @@ start.hidden = true;
 buttons.forEach(b => b.disabled = false);
 const tokenConsumers = tokens.map((token, i) => {
     root.style.setProperty(token, 'rgb(17, 91, 163)');
-    const value = sample(document.getElementById(ids[i]));
+    const value = [ids[i], mainIds[i]].filter(Boolean)
+        .map(id => sample(document.getElementById(id)));
     root.style.removeProperty(token);
     return value;
 });
@@ -181,7 +184,7 @@ def test_a4_root_tokens_drive_the_button_colors(styles):
         props = ("backgroundColor",) if i < 2 else ("color", "borderTopColor")
         for prop in props:
             assert current[name][prop] == styles["tokenColors"][i]
-            assert styles["tokenConsumers"][i][prop] == "rgb(17, 91, 163)"
+            assert styles["tokenConsumers"][i][0][prop] == "rgb(17, 91, 163)"
 
 
 @pytest.mark.parametrize("selected", [0, 1], ids=["before-selection", "after-selection"])
@@ -198,7 +201,7 @@ def test_a5_disabled_opacity_and_hover_border(styles):
     for state, hovered, reference in zip(styles["current"], styles["hover"], styles["beforeHover"]):
         enabled, disabled = map(dict, state)
         hover_enabled, hover_disabled = map(dict, hovered)
-        for name in TARGETS:
+        for name in (*TARGETS, *MAIN):
             assert disabled[name]["opacity"] == "0.4"
             assert hover_disabled[name]["borderTopColor"] == disabled[name]["borderTopColor"]
             assert hover_enabled[name]["borderTopColor"] != enabled[name]["borderTopColor"]
@@ -209,6 +212,17 @@ def test_a5_other_buttons_keep_baseline_appearance(styles):
     for current_key, baseline_key in (("current", "before"), ("hover", "beforeHover")):
         for current, before in zip(styles[current_key], styles[baseline_key]):
             for buttons, baseline_buttons in zip(current, before):
-                assert {k: v for k, v in buttons if k not in TARGETS} == {
-                    k: v for k, v in baseline_buttons if k not in TARGETS
+                assert {k: v for k, v in buttons if k not in (*TARGETS, *MAIN)} == {
+                    k: v for k, v in baseline_buttons if k not in (*TARGETS, *MAIN)
                 }
+
+
+@pytest.mark.parametrize("index,name", list(enumerate(MAIN)))
+def test_f6_main_buttons_reuse_startup_fill_and_tokens(styles, index, name):
+    startup = dict(styles["current"][0][0])[TARGETS[index]]
+    for enabled, _disabled in styles["current"]:
+        button = dict(enabled)[name]
+        assert button["backgroundColor"] == startup["backgroundColor"] == styles["tokenColors"][index]
+        dark, light = sorted(luminance(button[prop]) for prop in ("color", "backgroundColor"))
+        assert (light + 0.05) / (dark + 0.05) >= 4.5
+    assert styles["tokenConsumers"][index][1]["backgroundColor"] == "rgb(17, 91, 163)"

@@ -105,9 +105,10 @@ body {
 .btn:disabled { opacity: 0.4; cursor: default; }
 .btn.primary { background: var(--accent); color: #04121f; border-color: var(--accent); font-weight: 600; }
 /* 次に押すボタンの色。id と条件を :where() に入れて強さを .btn と同じに保つ（id のままだと、カーソルを乗せた時の枠の変化が消える）。
-   曲を選んだ後（分離の始めのボタンが見えている間）は塗らない。次に押すのは青の 1 つだけ */
-:where(#screen-select:not(:has(#btn-start:not([hidden])))) .btn:where(#btn-pick) { background: var(--next-song); color: #04121f; border-color: var(--next-song); }
-:where(#screen-select:not(:has(#btn-start:not([hidden])))) .btn:where(#btn-library-select) { background: var(--next-library); color: #04121f; border-color: var(--next-library); }
+   曲を選んだ後（分離の始めのボタンが見えている間）は塗らない。次に押すのは青の 1 つだけ。
+   曲の画面の右上の 2 つ（開く・分離済み）は、起動した画面の同じ働きのボタンと同じ色で、いつも塗る */
+:where(#screen-select:not(:has(#btn-start:not([hidden])))) .btn:where(#btn-pick), .btn:where(#btn-open-other) { background: var(--next-song); color: #04121f; border-color: var(--next-song); }
+:where(#screen-select:not(:has(#btn-start:not([hidden])))) .btn:where(#btn-library-select), .btn:where(#btn-library-main) { background: var(--next-library); color: #04121f; border-color: var(--next-library); }
 .btn:where(#playlist-open-file) { color: var(--next-list); border-color: var(--next-list); }
 
 .drop-zone { border: 2px dashed var(--line); border-radius: 12px; padding: 48px 56px; max-width: 640px; width: 100%; }

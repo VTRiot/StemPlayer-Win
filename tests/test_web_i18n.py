@@ -24,6 +24,8 @@ from web_render import WEB, kit, real_index, source_html  # noqa: F401  (kit は
 CJK = re.compile("[぀-ヿ一-鿿＀-￯　-〿]")
 BEFORE = config.REPO_ROOT / "tests" / "data" / "before_texts.json"
 VISIBLE_ATTRS = ("aria-label", "title", "alt", "placeholder", "value")
+OPEN_OTHER = "html/body/section#screen-main/header.top/button#btn-open-other"
+OPEN_OTHER_JA = {"aria-label": "別の曲を開く", "title": "別の曲を開く"}
 # 辞書を入れる前の版（直す前の一覧・基準のコミット）には在り、その後に、わざと外した要素の場所（場所の頭 → 理由）。
 # ここに載せた場所の字だけを、直す前の側から抜いて比べる。ほかの字が減った・変わった時は、今までどおり落ちる
 REMOVED_SINCE_BASE = {
@@ -42,6 +44,8 @@ CHANGED_SINCE_BASE = {
 
 
 def _changed_text(where: str, text: str) -> str:
+    if where == OPEN_OTHER and text == "別の曲を開く":
+        return "開く"
     hit = CHANGED_SINCE_BASE.get(where)
     return i18n.load_file("ja")[hit[1]] if hit and text == hit[0] else text
 
@@ -254,8 +258,10 @@ def test_served_index_visible_texts_are_the_same_as_before(real_index):
     assert len(expected) == 42
     kept = [e for e in expected if not _removed(e["where"])]
     assert len(kept) < len(expected), "REMOVED_SINCE_BASE の場所が、直す前の一覧に 1 つも無い（場所の書き間違い）"
-    assert sum(1 for e in kept if _changed_text(e["where"], e["text"]) != e["text"]) == len(CHANGED_SINCE_BASE), "CHANGED_SINCE_BASE の場所か前の字が、直す前の一覧と合わない"
+    assert sum(1 for e in kept if _changed_text(e["where"], e["text"]) != e["text"]) == len(CHANGED_SINCE_BASE) + 1, "変更した場所か前の字が、直す前の一覧と合わない"
     kept = [{**e, "text": _changed_text(e["where"], e["text"])} for e in kept]
+    idx = next(i for i, e in enumerate(kept) if e["where"] == OPEN_OTHER)
+    kept[idx:idx] = [{"where": f"{OPEN_OTHER}@{attr}", "text": value} for attr, value in OPEN_OTHER_JA.items()]
     assert _without_added(visible_texts(html), lambda e: e["where"]) == kept
 
 
@@ -694,8 +700,33 @@ def test_served_index_texts_equal_the_base_commit_texts_for_each_element_and_att
     base_kept = [e for e in flatten(base) if not _removed(e[1])]
     assert len(base_kept) < len(flatten(base)), "REMOVED_SINCE_BASE の場所が、基準のコミットに 1 つも無い（場所の書き間違い）"
     base_kept = [(e[0], e[1], _changed_text(e[1], e[2]), *e[3:]) if e[0] == "text" else e for e in base_kept]
+    idx = next(i for i, e in enumerate(base_kept) if e[1] == OPEN_OTHER)
+    base_kept[idx:idx] = [("attr", f"{OPEN_OTHER}@{attr}", value) for attr, value in OPEN_OTHER_JA.items()]
     assert _without_added(flatten(got), lambda e: e[1]) == base_kept
     assert len([e for e in flatten(base) if e[0] == "attr"]) > 10, "属性の字が拾えている"
+
+
+@pytest.mark.parametrize("lang,library,open_other,pick", [
+    ("ja", ("分離済み", "分離済みの曲"), ("開く", "別の曲を開く"), "曲を選ぶ"),
+    ("en", ("Separated", "Separated songs"), ("Open", "Open Another Song"), "Select Song"),
+])
+def test_f6_short_main_labels_and_long_accessible_names(real_index, lang, library, open_other, pick):
+    i18n.use(lang)
+    status, _, body = real_index()
+    assert status == 200
+    values = {e[1]: e[2] for e in flatten(exact_entries(body))}
+
+    def by_id(button):
+        matches = [where for where in values if where.endswith(f"/button#{button}")]
+        assert len(matches) == 1, button
+        return matches[0]
+
+    assert values[by_id("btn-pick")] == pick
+    assert values[by_id("btn-library-select")] == library[1]
+    assert values["html/body/div#library-dialog/div.modal-card/h2.modal-title"] == library[1]
+    for button, (short, long) in [("btn-library-main", library), ("btn-open-other", open_other)]:
+        where = by_id(button)
+        assert (values[where], values.get(f"{where}@title"), values.get(f"{where}@aria-label")) == (short, long, long)
 
 
 def test_added_since_base_covers_only_the_named_elements():

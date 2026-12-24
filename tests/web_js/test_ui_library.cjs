@@ -9,6 +9,32 @@ const { Ui, HTML, CATALOG, parseHtml, FakeEl, FakeRaf, bootUi, cs } = require('.
 const T = (key) => { assert.ok(typeof CATALOG[key] === 'string' && CATALOG[key].length > 0, '辞書に ' + key + ' が無い'); return CATALOG[key]; };
 const fill = (key, vals) => T(key).replace(/\{(\w+)\}/g, (m, k) => { assert.ok(k in vals, key + ' の差し込み ' + k); return vals[k]; });
 
+test('F6 main controls have short labels and the long accessible names', () => {
+  const labels = { '分離済みの曲': ['分離済み', '開く'], 'Separated songs': ['Separated', 'Open'] };
+  const longLibrary = T('library.open');
+  const [shortLibrary, shortOpen] = labels[longLibrary];
+  const els = parseHtml(HTML);
+  for (const [id, short, long] of [
+    ['btn-library-main', shortLibrary, longLibrary],
+    ['btn-open-other', shortOpen, T('page.open_other')],
+  ]) {
+    const text = new RegExp('<button id="' + id + '"[^>]*>([^<]*)</button>').exec(HTML);
+    assert.equal(text?.[1], short, id);
+    assert.equal(els[id].getAttribute('title'), long, id);
+    assert.equal(els[id].getAttribute('aria-label'), long, id);
+  }
+});
+
+test('F6 Open on the main screen still invokes Select Song', async t => {
+  const h = await bootUi();
+  t.after(() => { h.ui.destroy(); h.core.dispose(); });
+  await h.goMain(1);
+  assert.equal(h.els['btn-open-other'].click(), true);
+  await h.settle();
+  assert.equal(h.posts('api/pick').length, 1);
+  await h.replyPost('api/pick');
+});
+
 const ID_A = 'a'.repeat(64);
 const ID_B = 'b'.repeat(64);
 const ID_C = 'c'.repeat(64);

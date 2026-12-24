@@ -716,7 +716,8 @@
       setText(el.libraryEmpty, status);
       el.libraryClose.disabled = lib.canClose !== true;
       // 行
-      const add = pl.edit === null ? null : { addable: pl.edit.libraryAddable || [], listed: pl.edit.libraryInList || [] };
+      // 曲の一覧が 0 曲の間は、行に「一覧に足す」を出さない（最初の 1 曲を選ぶ人が、「開く」と迷わないように）
+      const add = pl.edit === null || pl.list.items.length === 0 ? null : { addable: pl.edit.libraryAddable || [], listed: pl.edit.libraryInList || [] };
       const sig = JSON.stringify([busy, add !== null, items.map(function (it) {
         return [it.id, it.title, it.artist, it.folder, it.seconds, it.bytes, it.valid, it.stale, it.current, it.canOpen, it.canDelete, it.deleteBlock,
                 add !== null && add.addable.includes(it.id), add !== null && add.listed.includes(it.id)];

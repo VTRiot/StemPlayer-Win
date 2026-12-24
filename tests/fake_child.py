@@ -22,6 +22,8 @@ if str(REPO_ROOT) not in sys.path:
 from stemcore.progress import STAGE_DONE, STAGE_FAILED, STAGE_READY, Notifier  # noqa: E402
 
 GO_LINE = "始めてよい"
+# 親はこの子を端末なしで起こすので、そのまま起こした物は自分の黒い窓を開いてしまう
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def main() -> int:
@@ -40,7 +42,7 @@ def main() -> int:
     if a.mode == "hold_pipe":
         # 孫は、この子の標準出力を引き継ぐ（stdout を指定しない）。自分で終わる時間つき
         gc = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({a.life})"],
-                              stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                              stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
         if a.pidfile:
             Path(a.pidfile).write_text(str(gc.pid), encoding="utf-8")
     if a.mode in ("ffmpeg", "ffmpeg_fail"):
@@ -56,7 +58,7 @@ def _run_with_ffmpeg(a, n) -> int:  # noqa: ANN001
       ffmpeg_fail : 「失敗」を出して、ffmpeg を残したまま終了コード 1 で終わる（親が束ごと止めるかを見る）"""
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "anullsrc",
                            "-t", str(a.life), "-f", "null", "-"],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
     if a.pidfile:
         Path(a.pidfile).write_text(str(ff.pid), encoding="utf-8")
     if a.mode == "ffmpeg_fail":

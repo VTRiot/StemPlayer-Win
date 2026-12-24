@@ -20,7 +20,7 @@ from app.server import EXPORT_POST_ROUTES, MEMORY_POST_ROUTES, POST_ROUTES, ROUT
 from jobs_support import kit  # noqa: F401  (kit は試験の道具)
 from stemcore.stemset import META_NAME, STEM_NAMES, stem_path
 from test_jobs_select_load import _in_state
-from test_server import STATE_KEYS, Client
+from test_server import DEEP_NEST, STATE_KEYS, Client
 
 K1 = hashlib.sha256(b"song-one").hexdigest()
 K2 = hashlib.sha256(b"song-two").hexdigest()
@@ -307,7 +307,7 @@ BAD_RAW = {
     "bool_position": ('{"key": "%s", "song": {"position_frame": true}}' % K1).encode(),
     "out_of_range": ('{"key": "%s", "song": {"gains": {"vocals": 5, "drums": -1}}, "prefs": {"master": 9}}' % K1).encode(),
     "wrong_types": ('{"key": "%s", "song": {"gains": "x", "muted": [1], "position_frame": "3"}, "prefs": {"master": "1", "repeat": 1}}' % K1).encode(),
-    "deep_nesting": b"[" * 100000,
+    "deep_nesting": DEEP_NEST,   # 上限を超える長さにすると、解析の前に断られ、返事も途中で消えうる（断る事は test_server.py が見る）
     "invalid_utf8": b'{"key": "\xff\xfe"}',
     "unknown_only": b'{"zzz": 1}',
 }

@@ -718,12 +718,12 @@ test('D7.04 library notice takes precedence over add rejection', async t => {
   assert.equal(x.el('library-dialog').hidden, true);
   message(x, 'playlist-message', text('reason_duplicate'));
 });
-test('D7.05 refreshing only playlist data updates library controls and badges', async t => {
+test('D7.05 refreshing playlist data updates library controls and badges across zero songs', async t => {
   const x = await boot(t, {});
   x.set({ library: libraryView(), playlist: listView([], { available: false, loaded: false, max: null }) });
   const withoutAdd = x.libRows()[0];
   assert.equal(parts(withoutAdd, 'library-add').length, 0);
-  x.set({ playlist: listView(), playlistEdit: editView({ libraryAddable: [A] }) });
+  x.set({ playlist: listView([song(C)]), playlistEdit: editView({ libraryAddable: [A] }) });
   const withAdd = x.libRows()[0];
   assert.notEqual(withAdd, withoutAdd);
   assert.equal(part(withAdd, 'library-add').disabled, false);
@@ -736,6 +736,10 @@ test('D7.05 refreshing only playlist data updates library controls and badges', 
   assert.equal(part(x.libRows()[0], 'library-add').disabled, false);
   x.set({ playlistEdit: editView({ libraryAddable: [A] }) });
   assert.deepEqual(badgeKinds(x.libRows()[0]), ['stale']);
+  x.set({ playlist: listView([]) });
+  assert.equal(parts(x.libRows()[0], 'library-add').length, 0);
+  part(x.libRows()[0], 'library-open');
+  part(x.libRows()[0], 'library-delete');
   x.set({ playlist: listView([], { available: false, loaded: false, max: null }) });
   assert.equal(parts(x.libRows()[0], 'library-add').length, 0);
 });

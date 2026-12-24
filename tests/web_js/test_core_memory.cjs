@@ -53,7 +53,7 @@ function afterSetSource(m) {
 }
 
 // ---------- 条件 1: 曲を開くと保存の値。自動では鳴らさない。load_report より前 ----------
-test('曲を開くと、保存の音量・ミュート・位置になる。play は呼ばれない。load_report より前に当たる', async () => {
+test('曲を開くと保存の音量・ミュートで頭から始まる。play は呼ばれない。音量は load_report より前に当たる', async () => {
   const h = await bootMem();
   await open(h, 1, mem({ gains: { vocals: 0.5, drums: 0.25, bass: 1, other: 0.75 }, muted: { drums: true }, position_frame: 441000, seq: 3 }));
   const v = h.view();
@@ -61,18 +61,16 @@ test('曲を開くと、保存の音量・ミュート・位置になる。play 
   assert.deepEqual(v.muted, { vocals: false, drums: true, bass: false, other: false });
   assert.equal(v.screen, 'main');
   const m = lastMixer(h);
-  const calls = afterSetSource(m);
   assert.ok(!m.calls.some((c) => c[0] === 'play'), 'play が呼ばれた');
   assert.equal(m.state, 'stopped');
   // 部品へ渡った音量（boot の曲線は乗数 1。ミュートは 0）
   assert.equal(m.gains.vocals, 0.5);
   assert.equal(m.gains.drums, 0);
   assert.equal(m.gains.other, 0.75);
-  assert.deepEqual(calls.filter((c) => c[0] === 'seek'), [['seek', 441000]]);
-  assert.equal(m.positionFrames(), 441000);
+  assert.equal(m.positionFrames(), 0);
   // 復元の呼び出しは、すべて load_report の POST が出る前（0 件の時）
-  assert.ok(m.atReport.length >= 5);
-  const restoreSide = m.atReport.slice(-5);
+  assert.ok(m.atReport.length >= 4);
+  const restoreSide = m.atReport.slice(-4);
   assert.ok(restoreSide.every((e) => e[2] === 0), JSON.stringify(restoreSide));
   assert.equal(h.posts('api/load_report').length, 1);
 });
@@ -173,19 +171,15 @@ test('restoreFrame: 曲の長さ以上・負・小数・文字列・真偽・数
   assert.equal(Core.restoreFrame(100, 1.5, RATE, 3), 0);
 });
 
-test('位置の境目が、曲を開く流れでも効く（閾値ちょうどは動かさない・1 フレーム手前は動かす）', async () => {
+test('保存位置が有効でも無効でも、曲を開くと頭になる', async () => {
   const at = async (frame) => {
     const h = await bootMem();
     await open(h, 1, mem({ position_frame: frame }));
-    return lastMixer(h).calls.filter((c) => c[0] === 'seek').map((c) => c[1]);
+    return lastMixer(h).positionFrames();
   };
-  assert.deepEqual(await at(EDGE), []);
-  assert.deepEqual(await at(LAST_OK), [LAST_OK]);
-  assert.deepEqual(await at(FRAMES), []);
-  assert.deepEqual(await at(FRAMES + 5), []);
-  assert.deepEqual(await at(0), []);
+  for (const frame of [EDGE, LAST_OK, FRAMES, FRAMES + 5, 0]) assert.equal(await at(frame), 0);
   // 数でない・負・小数・文字列・真偽は、画面の側の検査で項目ごと捨てる（頭のまま）
-  for (const bad of [-1, 1.5, '441000', true, null]) assert.deepEqual(await at(bad), [], String(bad));
+  for (const bad of [-1, 1.5, '441000', true, null]) assert.equal(await at(bad), 0, String(bad));
 });
 
 test('normalize: memory の形の悪い項目だけ捨てる（返事の全体は捨てない）', () => {
@@ -254,15 +248,22 @@ test('同じ曲で、読み込み中に届いた最新の返事の記録を使�
 });
 
 // ---------- 抱-1: 復元の最中が見分けられる ----------
-test('復元の最中は isRestoring が真。部品の知らせ transport:seek がその間に出る。済めば偽', async () => {
-  const h = await bootMem();
+test('保存音量の適用中は isRestoring が真。済めば偽で、位置は頭', async () => {
   const seen = [];
+  const restoring = [];
+  const h = await bootMem({ onMixerMade(m) {
+    m.seek = frame => { m.pos = frame / m.rate; m._emit('seek'); };
+    const setGain = m.setGain.bind(m);
+    m.setGain = (part, value) => {
+      if (part === 'vocals' && value === 0.5) restoring.push(h.core.isRestoring());
+      setGain(part, value);
+    };
+  } });
   h.core.subscribe((reason) => seen.push([reason, h.core.isRestoring()]));
   assert.equal(h.core.isRestoring(), false);
   await open(h, 1, mem({ gains: { vocals: 0.5 }, position_frame: 441000 }));
-  const seeks = seen.filter((e) => e[0] === 'transport:seek');
-  assert.equal(seeks.length, 1);
-  assert.equal(seeks[0][1], true, '復元の seek の知らせが、復元の最中と見分けられない');
+  assert.ok(restoring.includes(true));
+  assert.equal(h.core.getPosition().seconds, 0);
   assert.equal(h.core.isRestoring(), false);
   // 利用者の操作は、復元ではない
   seen.length = 0;
@@ -279,13 +280,14 @@ test('復元は利用者の「触った」印を立てない（好みは最初�
   assert.equal(h.view().master, 0.6);
 });
 
-test('復元の部品の失敗は、読み込みを失敗にしない（画面は main）', async () => {
+test('保存位置への seek が失敗する部品でも、曲を頭から開ける', async () => {
   const h = await bootMem({
     onMixerMade: (m) => { m.seek = () => { throw new Error('seek_failed'); }; m.positionFrames = () => 0; },
   });
   await open(h, 1, mem({ position_frame: 441000, gains: { vocals: 0.5 } }));
   assert.equal(h.view().screen, 'main');
-  assert.ok(h.warns.some((w) => w[0] === 'restore_seek'));
+  assert.equal(h.core.getPosition().seconds, 0);
+  assert.ok(!h.warns.some((w) => w[0] === 'restore_seek'));
 });
 
 // ---------- 段 D で足す: 曲線の乗数が 1 でない芯（設定を省いた既定 = 乗数 2）。上の件は乗数 1 だけで見ていた ----------

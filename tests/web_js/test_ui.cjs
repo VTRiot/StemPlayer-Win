@@ -1561,7 +1561,7 @@ test('B2-2 区間が有効でない間: 選びは押せず、理由の一言が�
   } finally { h.ui.destroy(); h.core.dispose(); }
 });
 
-test('B2-3 区間が有効な間: 選べて、始め・終わり・長さが出る。入れると aria-pressed と data-on が入になり、押した時に range が載る。区間が消えると切に戻って理由が出る', async () => {
+test('B2-3 区間が有効なら入で開き、始め・終わり・長さが出る。入で書き出すと range が載る。区間が消えると切に戻って理由が出る', async () => {
   const h = await exportMain({ export: cs.exs({ job: 5, destination: DEST }) });
   try {
     const e = h.els;
@@ -1577,8 +1577,6 @@ test('B2-3 区間が有効な間: 選べて、始め・終わり・長さが出�
     assert.equal(Ui.formatTimeFine(59.99), '0:59.9');     // 繰り上がって「0:60.0」にならない
     assert.equal(Ui.formatTimeFine(-3), '0:00.0');
     assert.equal(Ui.formatTimeFine(NaN), '0:00.0');
-    assert.equal(e['export-section'].getAttribute('aria-pressed'), 'false');
-    assert.equal(e['export-section'].click(), true);
     assert.equal(e['export-section'].getAttribute('aria-pressed'), 'true');
     assert.equal(e['export-section'].getAttribute('data-on'), 'true');
     assert.equal(e['export-section-info'].getAttribute('data-on'), 'true');
@@ -1601,7 +1599,7 @@ test('B2-3 区間が有効な間: 選べて、始め・終わり・長さが出�
   } finally { h.ui.destroy(); h.core.dispose(); }
 });
 
-test('B2-4 窓を閉じて開き直すと切。切のまま押すと range の鍵が無い', async () => {
+test('B2-4 窓を閉じて開き直すと入。利用者が切にすると range の鍵が無い', async () => {
   const h = await exportMain({ export: cs.exs({ job: 5, destination: DEST }) });
   try {
     const e = h.els;
@@ -1609,6 +1607,8 @@ test('B2-4 窓を閉じて開き直すと切。切のまま押すと range の�
     e['btn-export'].click(); e['export-section'].click();
     assert.equal(e['export-close'].click(), true);
     e['btn-export'].click();
+    assert.equal(e['export-section'].getAttribute('aria-pressed'), 'true');
+    assert.equal(e['export-section'].click(), true);
     assert.equal(e['export-section'].getAttribute('aria-pressed'), 'false');
     assert.equal(e['export-start'].click(), true); await h.settle();
     assert.equal(Object.prototype.hasOwnProperty.call(exportPosts(h).slice(-1)[0].body, 'range'), false);

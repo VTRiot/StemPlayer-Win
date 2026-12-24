@@ -2224,7 +2224,7 @@ async function startAndBody(h) {
   return body;
 }
 
-// 表: 窓（閉じる・開く）× 区間（印なし・A だけ・有効）。選びははじめ切。押せるのは「窓が開いている × 区間が有効」だけ。範囲の表示も同じ時だけ
+// 窓を開く時に区間が有効なら入で押せる。範囲の表示も同じ時だけ。
 for (const win of ['閉じている', '開いている']) {
   for (const [secName, ops, valid] of [['印なし', [], false], ['A だけ', [[1, 'A']], false], ['有効', [[1, 'A'], [2, 'B']], true]]) {
     test('[b-5-1][窓 ' + win + '][区間 ' + secName + '] 選びの値・押せるか・範囲の表示', async () => {
@@ -2232,7 +2232,7 @@ for (const win of ['閉じている', '開いている']) {
       for (const [pos, op] of ops) { h.core.seekSeconds(pos); op === 'A' ? h.core.markA() : h.core.markB(); }
       if (win === '開いている') assert.equal(h.core.openExport(), true);
       const v = h.view();
-      assert.equal(v.exportSection, false, 'はじめは切');
+      assert.equal(v.exportSection, win === '開いている' && valid);
       assert.equal(v.canExportSection, win === '開いている' && valid);
       if (win === '開いている' && valid) { near(v.exportSectionRange.start, 1, 'start'); near(v.exportSectionRange.end, 2, 'end'); near(v.exportSectionRange.length, 1, 'length'); }
       else assert.equal(v.exportSectionRange, null);
@@ -2327,28 +2327,29 @@ test('[b-5-3] 部品の知らせが無いまま区間が有効でなくなって
   assert.equal(h.view().exportSection, false, '有効に戻っても切のまま');
 });
 
-test('[b-5-3] 窓を閉じて開き直すと切。曲が替わって窓が閉じても切。通信が切れても切', async () => {
+test('[b-5-3] 有効区間があれば開き直すと入。曲が替わり区間が無ければ切', async () => {
   const h = await exportSong(); h.core.openExport();
   putSection(h, 1, 2); h.core.setExportSection(true);
   assert.equal(h.core.closeExport(), true);
   assert.equal(h.core.openExport(), true);
-  assert.equal(h.view().exportSection, false, '開き直すと切');
+  assert.equal(h.view().exportSection, true, '開き直すと入');
   assert.equal(h.view().canExportSection, true, '区間は有効のまま、選べる');
   h.core.setExportSection(true);
   await nextSong(h, 6, SR);
   await h.poll(st('R', { job: 6, features: feat(true), export: exs({ job: 6, destination: DEST_MP3 }) }));
-  h.core.openExport(); putSection(h, 1, 2);
+  h.core.openExport();
   assert.equal(h.view().exportSection, false, '前の曲の選びを引き継がない');
 });
 
-test('[b-5-3] 通信が切れると窓が閉じ、選びは切に戻る', async () => {
+test('[b-5-3] 通信が切れると窓が閉じる。開き直すと、区間が在るので入から始まる', async () => {
   const h = await exportSong(); h.core.openExport();
   putSection(h, 1, 2); h.core.setExportSection(true);
   for (let i = 0; i < h.failLimit; i++) await h.timeoutOne();
   assert.equal(h.view().exportDialog, false);
+  assert.equal(h.view().exportSection, false, '窓が閉じている間は切');
   await h.poll(st('R', { job: 5, features: feat(true), export: exs({ job: 5, destination: DEST_MP3 }) }));
   h.core.openExport();
-  assert.equal(h.view().exportSection, false);
+  assert.equal(h.view().exportSection, true);
 });
 
 // 表: 書き出しの状態（待ち・書き出し中・出来た・失敗）× 選び（入）。書き出し中だけ替えられない。それ以外は替えられる

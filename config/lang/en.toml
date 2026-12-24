@@ -135,6 +135,8 @@ select_busy = "Preparing…"
 # Waiting screen and song screen
 cancel = "Cancel"
 open_other = "Open Another Song"
+# Short button text on the song screen. open_other stays as the hover text and accessible name
+open_short = "Open"
 # Part names (used on both the waiting screen and the song screen)
 part_vocals = "Vocals"
 part_drums = "Drums"
@@ -207,6 +209,8 @@ export_reveal = "Open folder"
 # ---- the Separated songs window (P2-6a-4a). The screen says "separated songs" / "results"; never the words users did not understand for stored results
 [library]
 open = "Separated songs"
+# Short button text on the song screen. "open" stays as the hover text and accessible name
+open_short = "Separated"
 title = "Separated songs"
 close = "Close"
 # {count} songs, {size} is the text of size_mb or size_gb below

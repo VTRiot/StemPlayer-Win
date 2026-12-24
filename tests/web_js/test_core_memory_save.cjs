@@ -55,7 +55,8 @@ async function ack(h) {
   }
   throw new Error('保存の頼みが終わらない');
 }
-const sent = (h) => h.posts(SAVE).map((r) => r.body);
+// 通し番号（order）は、どの頼みにも付く。順の確かめは test_core_memory_unsaved.cjs が見るので、ここでは外して比べる
+const sent = (h) => h.posts(SAVE).map((r) => { const { order, ...body } = r.body; assert.equal(order.length, 2); return body; });
 const lastMixer = (h) => h.mixers[h.mixers.length - 1];
 
 // ---------- 条件 4 ----------
@@ -244,7 +245,7 @@ test('抱-2 c: Y の復元の後、利用者が触るまで、Y の鍵に何も�
   assert.equal(y[0].song.gains.vocals, 0.3);      // 復元した値のうえに、触った分だけ
   assert.equal(y[0].song.gains.drums, 0.5);
   assert.equal(y[0].song.muted.other, true);
-  assert.equal(y[0].song.position_frame, 441000);
+  assert.equal(y[0].song.position_frame, 0);
 });
 
 test('抱-2 d: 鍵が無い曲（memory.key が null）では、曲の保存は届かず、好みだけ届く', async () => {
@@ -344,7 +345,7 @@ for (const mode of ['network', 'timeout', 'rejected', 'http500', 'badjson']) {
 }
 
 // ---------- 抱-3 ----------
-test('抱-3: 区間が在る・速さを変えても、送る位置は positionFrames() の値で、区間・速さの項目は本体に無い', async () => {
+test('抱-3: 区間が在る・速さを変えても、送る位置は positionFrames() の値。区間は A と B の位置で載り、速さの項目は無い', async () => {
   const h = await bootSave();
   await open(h, 1, mem(null));
   const m = lastMixer(h);
@@ -357,8 +358,8 @@ test('抱-3: 区間が在る・速さを変えても、送る位置は positionF
   assert.equal(b.length, 1);
   assert.equal(b[0].song.position_frame, 777777);
   assert.deepEqual(Object.keys(b[0]).sort(), ['key', 'song']);
-  assert.deepEqual(Object.keys(b[0].song).sort(), ['gains', 'muted', 'position_frame']);
-  assert.equal(JSON.stringify(b[0]).includes('section'), false);
+  assert.deepEqual(Object.keys(b[0].song).sort(), ['gains', 'muted', 'position_frame', 'section']);
+  assert.deepEqual(b[0].song.section, { start_frame: 10 * RATE, end_frame: 20 * RATE });
   assert.equal(JSON.stringify(b[0]).includes('speed'), false);
 });
 
@@ -481,9 +482,10 @@ test('dispose で待ち・連鎖が止まり、その後は何も送らない', 
   assert.equal(sent(h).length, 0);
 });
 
-test('復元の最中の部品の知らせ（seek）では、保存の予約が出ない', async () => {
+test('音量を復元して頭から開くだけでは、保存の予約が出ない', async () => {
   const h = await bootSave();
   await open(h, 1, mem({ gains: { vocals: 0.5, drums: 1, bass: 1, other: 1 }, position_frame: 441000 }, KEY_A));
+  assert.equal(h.core.getPosition().seconds, 0);
   await h.advance(700);
   assert.equal(sent(h).length, 0);
 });

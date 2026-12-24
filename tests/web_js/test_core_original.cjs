@@ -191,7 +191,7 @@ test('D3-D4 stems to original to stems', async t => {
   sourceView(h, 'stems');
   assert.deepEqual(h.view().gains, memory(3).song.gains);
   assert.deepEqual(h.view().muted, memory(3).song.muted);
-  assert.equal(h.core.getPosition().seconds, 1);
+  assert.equal(h.core.getPosition().seconds, 0);
   h.core.setGain('vocals', 0.6);
   h.core.toggleMute('drums');
   assert.equal(h.view().gains.vocals, 0.6);

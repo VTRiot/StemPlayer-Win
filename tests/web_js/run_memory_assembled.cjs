@@ -55,8 +55,13 @@ async function loggedFetch(url, init) {
   return res;
 }
 
-const loader = { loadStems() { return Promise.resolve({ buffer: {}, frames: sc.frames, sampleRate: sc.rate, meta: {} }); } };
+const audio = sc.realMixer ? require('./support.cjs') : null;
+const loader = { loadStems() {
+  const buffer = audio ? audio.makeBuffer8(sc.frames, sc.rate) : {};
+  return Promise.resolve({ buffer, frames: sc.frames, sampleRate: sc.rate, meta: {} });
+} };
 function createMixer(rate, mopts) {
+  if (audio) return new audio.Mixer(new audio.FakeCtx(rate), mopts);
   const m = new FakeMixer(rate, mopts, []);
   const origC = m._c.bind(m);
   m._c = (n, ...a) => { origC(n, ...a); calls.push([n, ...a]); };
@@ -92,6 +97,7 @@ async function main() {
     write('snap_' + step.name + '.json', {
       step: step.name,
       view: { screen: v.screen, job: v.job, name: v.name, state: v.state, gains: v.gains, muted: v.muted, master: v.master,
+              section: [v.sectionA, v.sectionB, v.sectionValid], seconds: core.getPosition().seconds,
               repeat: v.repeat, transport: v.transport, duration: v.duration },
       calls: calls.slice(start), rets,
       mixer: m ? { gains: m.gains, master: m.master, pos: m.pos, state: m.state } : null,

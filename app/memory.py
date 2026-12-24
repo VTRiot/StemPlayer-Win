@@ -1,12 +1,16 @@
-"""音量・ミュート・位置の「覚え」（P2-5 段 A）。1 つの JSON ファイルに、曲ごとの記録と好みを書き、読む。
+"""音量・ミュート・位置・区間の「覚え」（P2-5 段 A）。1 つの JSON ファイルに、曲ごとの記録と好みを書き、読む。
 
 置き場: 書く根（`config.DATA_ROOT`）の下の `[app] memory_file`（既定 `memory.json`）。`settings.json` とは別。
 形（版 1）:
 
     {"version": 1,
      "prefs": {"master": 1.0, "repeat": false, "repeat_mode": "off"},
-     "songs": {"<sha256 小文字 64 桁>": {"gains": {...}, "muted": {...}, "position_frame": 0, "seq": 1}},
+     "songs": {"<sha256 小文字 64 桁>": {"gains": {...}, "muted": {...}, "position_frame": 0,
+                                      "section": {"start_frame": 0, "end_frame": 1}, "seq": 1}},
      "seq": 1}
+
+`section`（A-B の区間。速さ 100% の位置で、曲頭からのフレーム）は、覚えた曲にだけ在る。保存の頼みでは、
+`null` は消す・項目が無い（または形が壊れている）は前の値を残す。無くても読めるので、版は 1 のまま。
 
 決まり:
 - 読む側は、何が来ても例外を外へ出さない。ファイルが無い・空・壊れ・辞書でない・版が違う、は全体を「保存なし」にし、
@@ -84,8 +88,13 @@ def clean_prefs(raw: Any) -> dict:
     return out
 
 
+def _is_count(value: Any) -> bool:
+    """曲の中の位置（フレーム）・通し番号の形: 真偽値でない 0 以上の整数。"""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def clean_song(raw: Any) -> dict:
-    """曲の記録（gains・muted・position_frame）のうち、正しい項目だけの辞書を返す（seq は含めない）。"""
+    """曲の記録（gains・muted・position_frame・section）のうち、正しい項目だけの辞書を返す（seq は含めない）。"""
     out: dict = {}
     if not isinstance(raw, dict):
         return out
@@ -104,8 +113,13 @@ def clean_song(raw: Any) -> dict:
         if muted:
             out["muted"] = muted
     position = raw.get("position_frame")
-    if isinstance(position, int) and not isinstance(position, bool) and position >= 0:
+    if _is_count(position):
         out["position_frame"] = position
+    section = raw.get("section")
+    if isinstance(section, dict):
+        start, end = section.get("start_frame"), section.get("end_frame")
+        if _is_count(start) and _is_count(end) and end > start:
+            out["section"] = {"start_frame": start, "end_frame": end}
     return out
 
 
@@ -114,6 +128,13 @@ def _clean_seq(value: Any) -> int:
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return value
     return 0
+
+
+def clean_order(value: Any) -> tuple[str, int] | None:
+    """保存の頼みの順 [窓の名前, 通し番号]。形が違えば None（順を見ない）。"""
+    if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and _is_count(value[1]):
+        return value[0], value[1]
+    return None
 
 
 # --- 本体 --------------------------------------------------------------------------
@@ -132,6 +153,7 @@ class MemoryStore:
         # ディスクの待ち（fsync・置き換え）の間は _lock を持たない（状態の問い合わせの読み snapshot を、ディスクの待ちで止めない）。取る順は _write_lock → _lock
         self._lock = threading.Lock()
         self._write_lock = threading.Lock()
+        self._last_order: tuple[str, int] | None = None   # 最後に書いた頼みの (窓の名前, 通し番号)。_write_lock の中だけで触る
         self._prefs: dict = {}
         self._songs: dict[str, dict] = {}
         self._seq = 0
@@ -191,30 +213,38 @@ class MemoryStore:
             }
 
     # -- 書く --
-    def save(self, key: Any = None, song: Any = None, prefs: Any = None) -> bool:
+    def save(self, key: Any = None, song: Any = None, prefs: Any = None, order: Any = None) -> bool:
         """検査して、写しを更新し、ファイルへ原子的に書く。書けたら True。
 
         `song` は鍵が正しい時だけ受ける。正しい項目が 1 つも無ければ何も書かず False。
+        `order` は [窓の名前, 通し番号]。同じ窓の、もっと新しい頼みを書いた後に届いた古い頼みは、書かずに False
+        （画面が時間切れで見限った頼み。画面はその分を覚えていて、送り直す）。無い・形が悪い時は、順を見ない。
         書けなかった時（例外）は、写しも元のまま（ファイルと一致）にして False を返し、例外は外へ出さない。
         """
         try:
-            return self._save(key, song, prefs)
+            return self._save(key, song, prefs, order)
         except Exception as exc:  # noqa: BLE001  書けない・ディスクが一杯・想定外、のどれも握りつぶして記録に残す
             self._note_failure(exc)
             return False
 
-    def _save(self, key: Any, song: Any, prefs: Any) -> bool:
+    def _save(self, key: Any, song: Any, prefs: Any, order: Any) -> bool:
         normalized = normalize_key(key)
         song_clean = clean_song(song) if normalized is not None else {}
         prefs_clean = clean_prefs(prefs)
-        if not song_clean and not prefs_clean:
+        # 区間を消す頼み（section が null）。clean_song はファイルを読む時にも使うので、消す意味はここで見る
+        drop_section = normalized is not None and isinstance(song, dict) and "section" in song and song["section"] is None
+        if not song_clean and not prefs_clean and not drop_section:
             return False
+        mine = clean_order(order)
         with self._write_lock:
+            last = self._last_order
+            if mine and last and mine[0] == last[0] and mine[1] < last[1]:
+                return False
             with self._lock:
                 new_prefs = {**self._prefs, **prefs_clean}
                 new_songs = {k: dict(v) for k, v in self._songs.items()}
                 new_seq = self._seq + 1
-            if song_clean:
+            if song_clean or (drop_section and normalized in new_songs):
                 old = new_songs.get(normalized, {})
                 merged = dict(old)
                 for field in ("gains", "muted"):
@@ -222,6 +252,10 @@ class MemoryStore:
                         merged[field] = {**old.get(field, {}), **song_clean[field]}
                 if "position_frame" in song_clean:
                     merged["position_frame"] = song_clean["position_frame"]
+                if "section" in song_clean:
+                    merged["section"] = song_clean["section"]
+                elif drop_section:
+                    merged.pop("section", None)
                 merged["seq"] = new_seq
                 new_songs[normalized] = merged
             self._trim(new_songs)
@@ -233,6 +267,7 @@ class MemoryStore:
             })
             with self._lock:
                 self._prefs, self._songs, self._seq = new_prefs, new_songs, new_seq
+            self._last_order = mine or last
         return True
 
     def _trim(self, songs: dict[str, dict]) -> None:

@@ -285,7 +285,7 @@
 
   // ---- 保存と復元（P2-5）----
   // 親の返事の memory を確かめる。形が悪い項目だけ捨てる（全体は捨てない）。返すのは常に { key, prefs, song }（memory が辞書でなければ null）
-  //   key: 小文字の 64 桁 16 進 | null ／ prefs: { master?: 0〜MASTER.max の数, repeat?: 真偽, repeat_mode?: 繰り返しの状態 } ／ song: { gains?, muted?, position_frame?, seq? } | null
+  //   key: 小文字の 64 桁 16 進 | null ／ prefs: { master?: 0〜MASTER.max の数, repeat?: 真偽, repeat_mode?: 繰り返しの状態 } ／ song: { gains?, muted?, position_frame?, section?, seq? } | null
   function isFiniteNum(v) { return typeof v === 'number' && Number.isFinite(v); }
   function normalizeMemory(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -315,12 +315,18 @@
       }
       if (isInt(raw.song.position_frame)) song.position_frame = raw.song.position_frame;
       if (isInt(raw.song.seq)) song.seq = raw.song.seq;
+      const rs = raw.song.section;
+      if (rs && typeof rs === 'object' && isInt(rs.start_frame) && isInt(rs.end_frame)
+          && rs.start_frame >= 0 && rs.end_frame > rs.start_frame) {
+        song.section = { start_frame: rs.start_frame, end_frame: rs.end_frame };
+      }
     }
     return { key: key, prefs: prefs, song: song };
   }
 
   // 保存した位置（フレーム）→ 曲を開いた時の位置。整数でない・負・曲の長さ以上 → 0。曲の終わりの marginSec 秒手前以降 → 0
-  // （閾値ちょうどは 0、1 フレーム手前はその位置）。純粋な関数
+  // （閾値ちょうどは 0、1 フレーム手前はその位置）。純粋な関数。
+  // 曲を開く時には、いまは使わない（041: 開いた時は 0 秒から）。位置の保存の仕組みと一緒に、片付けは別の件
   function restoreFrame(saved, totalFrames, sampleRate, marginSec) {
     if (typeof saved !== 'number' || !Number.isInteger(saved) || saved < 0) return 0;
     if (typeof totalFrames !== 'number' || !Number.isInteger(totalFrames) || totalFrames <= 0) return 0;
@@ -521,9 +527,19 @@
     let memBuilding = false;         // 送る中身を組んでいる最中（部品の読みが知らせを返す入れ子を避ける）
     let memBusy = false;             // 送っている最中（次は送り終わってから、順に）
     let memWarned = false;
-    const memQueue = [];             // まだ送っていない頼み。{ key, song, prefs }。順を替えない
-    const lastSentSong = {};         // 曲の鍵 → 前に送った（または復元で当てた）中身の { gm, pos }（songSig）
+    // 曲の覚え（曲の鍵ごと）。この窓が決めた値と、親がまだ受け取ったと答えていない変更を、窓が生きている間ここに持つ。
+    // memory.json に書くのはこの窓だけなので、ここに在る値は親の返事より新しい
+    //   鍵 → { mix: { gains, muted }, pos, section: undefined（この窓では触っていない）| null（消した）| { start_frame, end_frame },
+    //          songUnacked: 音量・ミュート・位置が未確認, sectionUnacked: 区間が未確認 }
+    const songMemo = new Map();
+    let opened = null;               // いま鳴らせる曲の、変わったかを比べる元 { mix, pos }（開いた時に当てた値。変わるたびに進める）
+    const memQueue = [];             // 送る順を待つ曲の鍵（重ねて置かない）。中身は、送る時に songMemo から組む
+    let queuedPrefs = null;          // まだ送っていない好み
     let lastSentPrefs = null;        // 好みの、前に送った（または親が持つ）中身の JSON 文字列
+    // 保存の頼みに付ける順 [窓の名前, 通し番号]。時間切れで見限った頼みが、後の頼みより遅れて親で書かれるのを、親が番号で断る
+    const memWindow = String(Date.now());
+    let memOrder = 0;
+    let memRetryTimer = null;        // 曲の保存が失敗した後の、送り直しの待ち
     const subs = new Set();
     // 書き出し（P2-2）: 窓（ダイアログ）の開閉・選んだ形式・始めた直後の待ち・形の悪い返事の知らせ済み
     let exportDialog = null;          // 窓が開いている間: { job, seqAtOpen, id }。seqAtOpen より後に始めた回の結果だけ見せる。id は窓を開くたびに増える
@@ -540,8 +556,9 @@
     // （pickN: 保存の窓の頼みを出した時の last_pick の n。読めない親は null）
     let exportWatch = null;
     let exportShapeWarned = false;
-    // 「選んだ区間だけを書き出す」の選び（P2-4 B2）。窓に結び付く: 窓を閉じる・開く・捨てると切に戻る（dropExportDialog）。
-    // 窓を開いている間に区間が有効でなくなったら、syncExportSection が切に戻す
+    // 「選んだ区間だけを書き出す」の選び（P2-4 B2）。窓に結び付く: 窓を開いた時に、区間が有効なら入・無ければ切（openExport）。
+    // 窓を閉じる・捨てると切に戻る（dropExportDialog）。窓を開いている間に区間が有効でなくなったら、syncExportSection が切に戻す。
+    // 切にした後は、同じ窓の中で勝手に入へ戻さない
     let exportSectionOn = false;
 
     // 分離済みの曲の窓（P2-6a-4b）
@@ -707,80 +724,102 @@
     }
 
     // ---- 保存と復元（P2-5 段 D）: 音量・ミュート・位置・好みを、親の api/memory_save へ送る ----
-    // 送る中身を、いまの値から組む。曲の分は「いま鳴らせる曲の鍵がある時」だけ（読み込み中・復元の前の既定の値で、別の曲の記録を上書きしない）。
-    // 好みの分は、起動して最初の好みを処理し終えた後だけ。位置は部品の positionFrames()（曲の中の位置。区間・速さは送らない）
-    // inRestore が真（復元の直後。まだ holdsJob を立てる前）の時だけ、holdsJob を見ない
-    function buildMemoryEntry(inRestore) {
-      const e = { key: null, song: null, prefs: null };
-      if (memBuilding) return e;
+    // いま鳴らせる曲の、音量・ミュートと位置。位置は部品の positionFrames()（曲の中の位置。速さは送らない）。
+    // 読めなかった時（口が無い・例外・数でない）は undefined（親は、載っていない項目の前の値を残す。頭へ戻った事にしない）
+    function readSong() {
+      const g = {}; const m = {};
+      PARTS.forEach(function (p) { g[p] = gains[p]; m[p] = muted[p]; });
+      let pos = null;
+      try { pos = typeof mixer.positionFrames === 'function' ? mixer.positionFrames() : null; } catch (err) { warn('memory_position', err); }
+      return { mix: { gains: g, muted: m }, pos: isFiniteNum(pos) ? Math.max(0, Math.round(pos)) : undefined };
+    }
+    // 前に比べた値から変わったか。位置は、両方に在る時だけ比べる
+    function songChanged(cur) {
+      return JSON.stringify(cur.mix) !== JSON.stringify(opened.mix)
+        || (cur.pos !== undefined && opened.pos !== undefined && cur.pos !== opened.pos);
+    }
+    // いまの曲の覚えを、いまの値にする（覚えが無ければ作る）。変わっていれば未確認にして、比べる元も進める
+    function updateMemo(cur) {
+      let rec = songMemo.get(playableKey);
+      if (!rec) { rec = { section: undefined, songUnacked: false, sectionUnacked: false }; songMemo.set(playableKey, rec); }
+      // 位置が今だけ読めない時は、まだ受け取られていない位置を引き継ぐ
+      if (cur.pos !== undefined || !rec.songUnacked) rec.pos = cur.pos;
+      rec.mix = cur.mix;
+      if (songChanged(cur)) rec.songUnacked = true;
+      opened = { mix: cur.mix, pos: cur.pos !== undefined ? cur.pos : opened.pos };
+      return rec;
+    }
+    // いま鳴らせる曲の値が変わっていれば、覚えに取る（読み込み中・復元の前の既定の値で、別の曲の記録を上書きしない）。
+    // 位置の項目が片方に無い（その時だけ読めなかった）事を、曲の値の変化と取り違えない（触っていない曲に、既定の値の記録を作らない）
+    function captureSong() {
+      if (memBuilding || playableKey === null || !mixer || holdsJob === null) return;
       memBuilding = true;
       try {
-        if (playableKey !== null && mixer && (holdsJob !== null || inRestore === true)) {
-          let pos = null;
-          try { pos = typeof mixer.positionFrames === 'function' ? mixer.positionFrames() : null; } catch (err) { warn('memory_position', err); }
-          const g = {}; const m = {};
-          PARTS.forEach(function (p) { g[p] = gains[p]; m[p] = muted[p]; });
-          e.key = playableKey;
-          e.song = { gains: g, muted: m };
-          // 位置が読めなかった時（口が無い・例外・数でない）は、位置の項目を載せない（親は、載っていない項目の前の値を残す。頭へ戻った事にしない）
-          if (isFiniteNum(pos)) e.song.position_frame = Math.max(0, Math.round(pos));
-        }
-        if (prefsSettled) e.prefs = repeatPrefs(master, repeatMode);
+        const cur = readSong();
+        if (opened.pos === undefined) opened.pos = cur.pos;   // 開いた時に読めなかった位置は、最初に読めた値を元にする（送らない）
+        if (!songChanged(cur)) return;
+        updateMemo(cur);
+        queueSong(playableKey);
       } finally { memBuilding = false; }
-      return e;
+    }
+    // 好みの分は、起動して最初の好みを処理し終えた後だけ。前に送った中身と同じ物は送らない
+    function capturePrefs() {
+      if (!prefsSettled) return;
+      const prefs = repeatPrefs(master, repeatMode);
+      const j = JSON.stringify(prefs);
+      if (lastSentPrefs !== j) { lastSentPrefs = j; queuedPrefs = prefs; }
     }
     function prefsJson() { return JSON.stringify(repeatPrefs(master, repeatMode)); }
-    // 曲の中身の「前に送った物」との比べ方の元: 音量とミュートの文字列（gm）と、位置（pos。読めなかった時は undefined）
-    function songSig(song) { return { gm: JSON.stringify([song.gains, song.muted]), pos: song.position_frame }; }
-    // 前に送った中身と同じ物は送らない。違う物だけを、順に送る列へ置く
-    function enqueueMemory(e) {
-      if (disposed) return;
-      if (e.song) {
-        // 「同じ」の決め方: 音量とミュートが同じで、位置は、両方に在る時だけ比べる。
-        // 位置の項目が片方に無い（その時だけ読めなかった）事を、曲の値の変化と取り違えない（触っていない曲に、既定の値の記録を作らない）
-        const s = songSig(e.song);
-        const b = lastSentSong[e.key];
-        if (b && b.gm === s.gm && (s.pos === undefined || b.pos === undefined || b.pos === s.pos)) {
-          if (b.pos === undefined && s.pos !== undefined) b.pos = s.pos;   // 読めた位置を、比べる元に足す（送らない）
-          e.song = null;
-        } else lastSentSong[e.key] = s;
-      }
-      if (e.prefs) {
-        const j = JSON.stringify(e.prefs);
-        if (lastSentPrefs === j) e.prefs = null; else lastSentPrefs = j;
-      }
-      if (!e.song && !e.prefs) return;
-      const last = memQueue.length ? memQueue[memQueue.length - 1] : null;
-      // 続く 2 つが同じ曲の鍵（または両方好みだけ）なら、新しい方へまとめる（別の曲の鍵とは、まとめない＝順と中身を保つ）
-      if (last && last.key === e.key && (e.song || !last.song)) {
-        if (!e.prefs) e.prefs = last.prefs;
-        // 新しい方に位置が載っていない（読めなかった）時は、まだ送っていない古い方の位置を引き継ぐ（まとめる事で、読めていた位置を消さない）
-        if (e.song && last.song && e.song.position_frame === undefined && last.song.position_frame !== undefined) {
-          e.song.position_frame = last.song.position_frame;
-        }
-        memQueue[memQueue.length - 1] = e;
-      } else memQueue.push(e);
+    function isUnacked(rec) { return rec.songUnacked || rec.sectionUnacked; }
+    function queueSong(key) { if (!memQueue.includes(key)) memQueue.push(key); }
+    // 保存の機会ごと: 未確認の残っている曲を全部（前に失敗した分も）順に並べて、送る
+    function sendUnacked() {
+      songMemo.forEach(function (rec, key) { if (isUnacked(rec)) queueSong(key); });
       pumpMemory();
+    }
+    // 失敗した曲の分は、次の保存の機会が無くても、間を置いて送り直す
+    function armMemoryRetry() {
+      if (disposed || memRetryTimer !== null) return;
+      memRetryTimer = timers.setTimeout(function () { memRetryTimer = null; sendUnacked(); }, memoryPositionIntervalSec * 1000);
+    }
+    // 受け取られた。載せた値がいまの最新と同じ項目だけを確認済みにする（古い値の受け取りでは、最新の値は未確認のまま）
+    function ackSong(key, song) {
+      const rec = songMemo.get(key);
+      if (JSON.stringify([song.gains, song.muted]) === JSON.stringify([rec.mix.gains, rec.mix.muted])
+          && song.position_frame === rec.pos) rec.songUnacked = false;
+      if (song.section !== undefined && JSON.stringify(song.section) === JSON.stringify(rec.section)) rec.sectionUnacked = false;
     }
     function pumpMemory() {
       if (memBusy || disposed) return;
-      const e = memQueue.shift();
-      if (!e) return;
+      let key = null; let rec = null;
+      while (rec === null && memQueue.length) {
+        key = memQueue.shift();
+        if (isUnacked(songMemo.get(key))) rec = songMemo.get(key);
+      }
+      const prefs = queuedPrefs;
+      if (rec === null && !prefs) return;
+      queuedPrefs = null;
       memBusy = true;
-      const body = {};
-      if (e.song) { body.key = e.key; body.song = e.song; }
-      if (e.prefs) body.prefs = e.prefs;
+      const e = {};                    // 頼みの本文
+      if (rec !== null) {
+        e.key = key;
+        e.song = { gains: rec.mix.gains, muted: rec.mix.muted };
+        if (rec.pos !== undefined) e.song.position_frame = Math.max(0, Math.round(rec.pos));
+        // 区間は、未確認の間だけ、いつも最新の値を載せる（null = 覚えを消す）
+        if (rec.sectionUnacked) e.song.section = rec.section;
+      }
+      if (prefs) e.prefs = prefs;
+      e.order = [memWindow, ++memOrder];
       request(base + 'api/memory_save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                          body: JSON.stringify(body) }, cfg.postTimeoutSec * 1000).then(function (r) {
+                                          body: JSON.stringify(e) }, cfg.postTimeoutSec * 1000).then(function (r) {
         memBusy = false;
         if (disposed) return;
-        if (!(r.kind === 'ok' && r.data && r.data.accepted === true)) {
-          // 失敗は画面に出さない。同じ中身をまた送れるよう、覚えを外す（その間に新しい中身を送っていたら、そちらを残す）
-          if (e.song) {
-            const s = songSig(e.song); const b = lastSentSong[e.key];
-            if (b && b.gm === s.gm && b.pos === s.pos) delete lastSentSong[e.key];
-          }
-          if (e.prefs && lastSentPrefs === JSON.stringify(e.prefs)) lastSentPrefs = null;
+        if (r.kind === 'ok' && r.data && r.data.accepted === true) {
+          if (e.song) ackSong(e.key, e.song);
+        } else {
+          // 失敗は画面に出さない。曲の分は未確認のまま残して送り直す。好みは、次の保存の機会に同じ中身を送れるようにする
+          if (e.song) armMemoryRetry();
+          if (prefs && lastSentPrefs === JSON.stringify(prefs)) lastSentPrefs = null;
           if (!memWarned) { memWarned = true; warn('memory_save', r.kind); }
         }
         pumpMemory();
@@ -790,7 +829,9 @@
     function flushMemory() {
       if (disposed || restoring) return;
       if (memDebounceTimer !== null) { timers.clearTimeout(memDebounceTimer); memDebounceTimer = null; }
-      enqueueMemory(buildMemoryEntry());
+      captureSong();
+      capturePrefs();
+      sendUnacked();
     }
     // 利用者の操作の後（S1）: 続けて来る間は待ち直し、止まって memoryDebounceSec 後に 1 回
     function scheduleMemory() {
@@ -820,10 +861,7 @@
     // 曲を離れる時（S4）: いまの値を古い曲の鍵で 1 回送り、待ちと連鎖を消してから鍵を外す。
     // 呼ぶのは、4 パートを 100% へ戻す前・部品の clear の前（戻した値・clear の知らせの値を、古い曲の鍵へ書かない）
     function leaveMemory() {
-      if (playableKey !== null && !restoring) {
-        enqueueMemory(buildMemoryEntry());
-        if (memDebounceTimer !== null) { timers.clearTimeout(memDebounceTimer); memDebounceTimer = null; }
-      }
+      if (playableKey !== null) flushMemory();
       stopMemoryChain();
       playableKey = null;
     }
@@ -1302,15 +1340,25 @@
       else { localError = message; emit('load'); }
     }
 
-    // 曲を開いた時に、保存の 4 パートの音量・ミュート・位置を当てる（R1）。mixer.setSource の後・load_report を返す前・止めたまま（play は呼ばない）。
+    // 曲を開いた時に、保存の 4 パートの音量・ミュート・区間を当てる（R1）。mixer.setSource の後・load_report を返す前・止めたまま（play は呼ばない）。
     // 使う記録: 最新の返事が同じ曲（job）の物なら、その memory（無い・鍵なしなら、復元しない）。最新の返事が別の job・まだ無い時だけ、読み込みを始めた時の物。
     // 鍵が 2 つの間で食い違ったら、どちらも使わない。
     // 在る項目だけ当てる（欠けた項目は今の動きのまま）。ここでの失敗は読み込みを失敗にしない。
-    // 当てている間は restoring が真: 部品の知らせ（transport:seek など）はこの間に出る（段 D の保存の入口は isRestoring() で見分ける）
+    // 当てている間は restoring が真: 部品の知らせ（transport:seek など）はこの間に出る（保存の入口は restoring を見て、復元の値を送らない）
     function applyLoadedGain(part) {
       try { mixer.setGain(part, effectiveGain(part)); } catch (e) { warn('restore_gain', e); }
     }
 
+    // 覚えた区間を置いて、位置を A にする（鳴らし始めない）。置けない値・部品に口が無い・失敗は、区間なしで 0 秒のまま
+    function applyLoadedSection(section) {
+      try {
+        if (typeof mixer.setSection !== 'function' || !mixer.setSection(section.start_frame, section.end_frame)) return;
+        mixer.seek(section.start_frame);
+      } catch (e) { warn('restore_section', e); }
+    }
+
+    // 親の記録に、この窓が決めた値（songMemo）を重ねて当てる。
+    // ctx.skipSection: 自動送りで移った時は区間を当てない（当てると、その曲の区間から出られない）。覚えは消さない
     function restoreSong(ctx, loaded) {
       playableKey = null;
       const now = latest && latest.job === ctx.job ? latest.memory : ctx.memory;
@@ -1318,7 +1366,10 @@
       if (ctx.memory && ctx.memory.key && ctx.memory.key !== now.key) return;
       restoring = true;
       try {
-        const song = now.song;
+        const mine = songMemo.get(now.key);
+        const song = mine ? mine.mix : now.song;
+        const section = mine && mine.section !== undefined ? mine.section : now.song && now.song.section;
+        // 戻すのは音量・ミュート・区間。再生位置は、覚えがあっても戻さない（曲を開いた時は 0 秒から。区間があれば A）
         if (song) {
           const touched = {};
           if (song.gains) PARTS.forEach(function (p) { if (song.gains[p] !== undefined) { gains[p] = song.gains[p]; touched[p] = true; } });
@@ -1327,14 +1378,11 @@
             if (!touched[p]) return;
             applyLoadedGain(p);
           });
-          if (!playlistLoadMark(ctx.job) && song.position_frame !== undefined) {
-            const f = restoreFrame(song.position_frame, loaded.frames, loaded.sampleRate, memoryEndMarginSec);
-            if (f > 0) { try { mixer.seek(f); } catch (e) { warn('restore_seek', e); } }
-          }
         }
+        if (section && !ctx.skipSection) applyLoadedSection(section);
         playableKey = now.key;
-        // 当てた値（記録が無い曲は、既定の値）を「前に送った中身」にする。復元した値そのものを送り直さず、触っていない曲の記録を作らない
-        { const b = buildMemoryEntry(true); if (b.song) lastSentSong[now.key] = songSig(b.song); }
+        // 当てた値（記録が無い曲は、既定の値）を、比べる元にする。復元した値そのものを送り直さず、触っていない曲の記録を作らない
+        opened = readSong();
       } finally { restoring = false; }
     }
 
@@ -1372,6 +1420,7 @@
         return;
       }
       const mark = playlistLoadMark(ctx.job);
+      ctx.skipSection = !!mark && mark.ended;
       applyLoadedMix(ctx, loaded);
       duration = loaded.frames / loaded.sampleRate;
       holdsJob = ctx.job;
@@ -1550,7 +1599,7 @@
         sectionSpan: sec.span,          // 書き出しが読む物: { startFrame, endFrame, sampleRate, valid }（フレームは無ければ null）。メイン画面の外・部品が答えない間は null
         canMarkA: canMark,              // 「いまの位置を A にする」が押せる
         canMarkB: canMark,              // 同 B
-        canSectionClear: canMark && sec.kind !== 'none',   // 「区間を消す」が押せる（印が 1 つも無い時は押せない）
+        canSectionClear: canMark && sec.kind !== 'none',   // 「区間を消す」が押せる（画面に印が無い時は押せない）
         busy: postInFlight > 0,
         // 曲を選ぶ・分離を始める頼みの返事を待つ間（選ぶ画面のまま、状態が変わるまでの間）。画面が「動いています」の印を出す
         selectBusy: active && (pendingKinds.has('pick') || pendingKinds.has('start') || originalPending),
@@ -1667,6 +1716,7 @@
       // 出発元は、頼みの本文の job と同じ（R で読み込み中に押した時、元の曲の読み込みが印を使わないため）
       const mark = {
         fromJob: job,
+        ended: from === 'ended',     // 自動送り（覚えた区間を当てない）
         autoplay: from === 'ended' || !!(mixer && mixer.state === 'playing'),
       };
       const req = {};
@@ -1689,7 +1739,10 @@
           } else if (advanceMark === mark && data.action === 'same') {
             advanceMark = null;
             if (mark.fromJob !== null && currentSongJob() === mark.fromJob && mixer) {
-              seekSeconds(0);
+              // 同じ曲（一覧が 1 曲）: 画面に有効な区間があれば A、無ければ頭へ
+              // （秒に直してから戻すと、切り捨てで A の 1 フレーム手前になる事があるので、フレームのまま渡す）
+              const span = getView().sectionSpan;
+              seekBy(function () { mixer.seek(span && span.valid ? span.startFrame : 0); });
               if (mark.autoplay && !disposed && currentSongJob() === mark.fromJob) play();
             }
           }
@@ -1991,6 +2044,7 @@
       const seqAtOpen = exportIsMine(latest) && raw.status === EXPORT_RUNNING ? raw.seq - 1 : raw.seq;
       dropExportDialog();
       exportDialog = { job: latest.job, seqAtOpen: seqAtOpen, id: ++exportDialogCount };
+      exportSectionOn = sectionView(true).valid;   // 区間を置いた人は、その区間が欲しい。入にするのは、窓を開くこの 1 回だけ
       emit('export');
       return true;
     }
@@ -2104,16 +2158,36 @@
     function togglePlay() {
       return playbackGuard(function () { return mixer.state === 'playing' ? mixer.pause() : mixer.play(); });
     }
-    function seekSeconds(sec) {
-      return playbackGuard(function () { mixer.seekSeconds(sec); scheduleMemory(); emit('seek'); return true; });
+    function seekBy(move) {
+      return playbackGuard(function () { move(); scheduleMemory(); emit('seek'); return true; });
     }
+    function seekSeconds(sec) { return seekBy(function () { mixer.seekSeconds(sec); }); }
     // 区間と繰り返し（P2-4）。印の持ち主は部品。部品は操作の後に onStateChange(…, 'section') を出し、芯はそれを 'transport:section' として知らせる
     // （画面が getView() を読み直す。知らせの先から、その場で部品を操作しない）。置く・消すは、再生が押せない時（曲が無い・読み込み中・分離中）は何もしない
-    function markA() { return playbackGuard(function () { mixer.setMarkA(); return true; }); }
-    function markB() { return playbackGuard(function () { mixer.setMarkB(); return true; }); }
+    // 利用者が A・B・Clear を押した曲は、その時の区間を覚える（区間だけを変えた時も保存する）。
+    // 有効な区間はその位置、そうでなければ（消した・片方だけ）null = 覚えを消す。部品が読めない時は覚えを変えない
+    function ownSection() {
+      if (playableKey !== null) {
+        let info = null;
+        try { info = mixer.sectionInfo(); } catch (err) { warn('memory_section', err); }
+        if (info) {
+          const section = info.valid === true ? { start_frame: info.a, end_frame: info.b } : null;
+          const before = songMemo.get(playableKey);
+          if (!before || JSON.stringify(before.section) !== JSON.stringify(section)) {
+            const rec = updateMemo(readSong());
+            rec.section = section;
+            rec.sectionUnacked = true;
+          }
+        }
+      }
+      scheduleMemory();
+    }
+    function markA() { return playbackGuard(function () { mixer.setMarkA(); ownSection(); return true; }); }
+    function markB() { return playbackGuard(function () { mixer.setMarkB(); ownSection(); return true; }); }
     function clearSection() {
       if (!getView().canSectionClear) return false;
       try { mixer.clearSection(); } catch (e) { warn('section', e); return false; }
+      ownSection();
       return true;
     }
     function applyMixerRepeat() {
@@ -2205,6 +2279,7 @@
       if (memDebounceTimer !== null) { timers.clearTimeout(memDebounceTimer); memDebounceTimer = null; }
       stopLibTag();
       stopMemoryChain();
+      if (memRetryTimer !== null) { timers.clearTimeout(memRetryTimer); memRetryTimer = null; }
       memQueue.length = 0;
       abortLoading();
       activeACs.forEach(function (ac) { try { ac.abort(); } catch (e) { /* 無視 */ } });

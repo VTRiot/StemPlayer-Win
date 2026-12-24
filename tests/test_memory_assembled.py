@@ -41,7 +41,7 @@ RUNNER = JS_DIR / "run_memory_assembled.cjs"
 CORE_JS = REPO / "app" / "web" / "ui_core.js"
 
 # --- 数字の札（受け入れ条件・試験の量に効く数だけ。この試験の中の 1 か所に置く）---
-# 曲の長さ: 保存した位置（10 秒）が、終わりの手前の閾値（[web] memory_end_margin_sec = 3 秒）より十分手前に入る長さ。【根拠】13 秒より長ければ復元が位置を当てる
+# 旧仕様なら保存位置（10 秒）を復元できる曲の長さにする。
 RATE = 8000
 SECONDS = 20
 POS_SEC = 10
@@ -129,6 +129,7 @@ class Runner:
         rate, frames = _wav_info(folder)
         scenario = {
             "base": srv.base_url, "rate": rate, "frames": frames, "out": str(self.out), "steps": steps,
+            "realMixer": tag.startswith("section-"),
             "waitLimitSec": WAIT_LIMIT_SEC, "pollMs": int(WAIT_POLL_SEC * 1000), "deadlineSec": NODE_DEADLINE_SEC,
             "config": {"pollIntervalSec": POLL_SEC, "memoryDebounceSec": DEBOUNCE_SEC,
                        "gainCurvePower": config.load()["web"]["gain_curve_power"]},
@@ -300,8 +301,7 @@ class Story:
         amp = {c[1]: c[2] for c in after if c[0] == "setGain"}
         want = {"vocals": 0.3 ** self.curve, "drums": 0.0, "bass": 1.0, "other": 1.0}
         check(set(amp) == set(want) and all(_approx(amp[p], want[p]) for p in want), label, f"部品が受けた音量（曲線を通した値）が違う: {amp} / 期待 {want}")
-        check(["seek", POS_FRAME] in after, label, f"部品の seek が {POS_FRAME} でない: {after}")
-        check(snap["mixer"] is not None and _approx(snap["mixer"]["pos"], POS_SEC), label, f"位置が違う: {snap['mixer']}")
+        check(snap["mixer"] is not None and _approx(snap["mixer"]["pos"], 0), label, f"開始位置が頭でない: {snap['mixer']}")
 
     # ---- 筋 ----
     def run(self) -> None:
@@ -329,7 +329,7 @@ class Story:
         s2 = r1.snap("s2_change")
         check(s2["warns"] == [], "2-save", f"警告が出た: {s2['warns']}")
         check(len(s2["saves"]) == 1, "2-save", f"保存の頼みが 1 回でない: {s2['saves']}")
-        body = s2["saves"][0]["req"]
+        body = {k: v for k, v in s2["saves"][0]["req"].items() if k != "order"}   # 通し番号は test_memory_section.py が見る
         want_song = {"gains": {**ONE, "vocals": 0.3}, "muted": {**NONE_MUTED, "drums": True}, "position_frame": POS_FRAME}
         check(body == {"key": X_SHA, "song": want_song, "prefs": {"master": 1.5, "repeat": True, "repeat_mode": "one"}}, "2-save", f"送った中身が違う: {body}")
         check(s2["saves"][0]["status"] == 200 and s2["saves"][0]["res"] == {"accepted": True}, "2-save", f"親の返事が違う: {s2['saves'][0]}")
@@ -377,7 +377,7 @@ class Story:
         s4b = r2.snap("s4_change_y")
         check(len(s4b["saves"]) == 1, "4-y", f"Y の変更の保存が 1 回でない: {s4b['saves']}")
         y_song = {"gains": {**ONE, "bass": 0.6}, "muted": NONE_MUTED, "position_frame": 0}
-        check(s4b["saves"][0]["req"] == {"key": Y_SHA, "song": y_song}, "4-y", f"Y の保存の中身が違う: {s4b['saves'][0]['req']}")
+        check({k: v for k, v in s4b["saves"][0]["req"].items() if k != "order"} == {"key": Y_SHA, "song": y_song}, "4-y", f"Y の保存の中身が違う: {s4b['saves'][0]['req']}")
         mem_s4 = self.mem()
         check(mem_s4["songs"][X_SHA] == mem_after_s2["songs"][X_SHA], "4-y", f"X の記録が変わった: {mem_s4['songs'][X_SHA]}")
         check(mem_s4["songs"].get(Y_SHA) == {**y_song, "seq": 2}, "4-y", f"Y の記録が違う: {mem_s4['songs'].get(Y_SHA)}")
@@ -434,6 +434,64 @@ def run_story(tmp_path: Path, kit_, env_extra: dict | None = None) -> None:  # n
     story = Story(tmp_path, kit_, env_extra or {})
     try:
         story.run()
+    finally:
+        story.close()
+
+
+def test_assembled_section_save_reopen_clear_reopen(kit, tmp_path):
+    story = Story(tmp_path, kit, {})
+    start, end = 2, 4
+    expected = {"start_frame": start * RATE, "end_frame": end * RATE}
+    try:
+        manager, server = story.new_parent()
+        story.open_song(manager, 1, "song")
+        runner = story.runner("section-save", server, [
+            {"name": "ready", "wait": {"job": 1}, "quietSec": QUIET_SEC},
+            {"name": "save", "ops": [["seekSeconds", start], ["markA"], ["seekSeconds", end], ["markB"]],
+             "quietSec": QUIET_SEC},
+        ])
+        assert runner.snap("ready")["saves"] == []
+        saved = runner.snap("save")
+        runner.finish()
+        assert saved["view"]["section"] == [start, end, True]
+        assert len(saved["saves"]) == 1
+        assert saved["saves"][0]["req"]["song"].get("section") == expected
+        assert saved["saves"][0]["res"] == {"accepted": True}
+        assert story.mem()["songs"][X_SHA]["section"] == expected
+        story.stop_parent(server)
+
+        manager, server = story.new_parent()
+        story.open_song(manager, 3, "copy of song")
+        runner = story.runner("section-clear", server, [
+            {"name": "restore", "wait": {"job": 3}, "quietSec": QUIET_SEC, "gate": True},
+            {"name": "clear", "ops": [["clearSection"]], "quietSec": QUIET_SEC},
+        ])
+        restored = runner.snap("restore")
+        assert restored["view"]["section"] == [start, end, True]
+        assert restored["view"]["seconds"] == start
+        assert restored["view"]["transport"] == "stopped"
+        assert restored["saves"] == []
+        runner.go("restore")
+        cleared = runner.snap("clear")
+        runner.finish()
+        assert cleared["view"]["section"] == [None, None, False]
+        assert len(cleared["saves"]) == 1
+        assert cleared["saves"][0]["req"]["song"]["section"] is None
+        assert cleared["saves"][0]["res"] == {"accepted": True}
+        assert "section" not in story.mem()["songs"][X_SHA]
+        story.stop_parent(server)
+
+        manager, server = story.new_parent()
+        story.open_song(manager, 1, "song")
+        runner = story.runner("section-reopen", server, [
+            {"name": "reopen", "wait": {"job": 1}, "quietSec": QUIET_SEC},
+        ])
+        reopened = runner.snap("reopen")
+        runner.finish()
+        assert reopened["view"]["section"] == [None, None, False]
+        assert reopened["view"]["seconds"] == 0
+        assert reopened["view"]["transport"] == "stopped"
+        assert reopened["saves"] == []
     finally:
         story.close()
 

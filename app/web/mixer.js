@@ -1361,6 +1361,16 @@
     // いまの位置を A / B にする。入れ物が無ければ MixerError(no_source)
     setMarkA() { this._sectionOp(this.transport.setMarkA(this.positionFrames(), this.ctx.currentTime)); }
     setMarkB() { this._sectionOp(this.transport.setMarkB(this.positionFrames(), this.ctx.currentTime)); }
+    // 覚えていた区間を、A・B の位置（フレーム）で置く。曲を載せた直後の、止まっている時に使う（鳴っている時の音の合わせはしない）。
+    // 整数でない・曲の外・最小の長さより短い時は、何も置かずに false
+    setSection(a, b) {
+      const tp = this.transport;
+      if (tp.state !== STATE.STOPPED || !Number.isInteger(a) || !Number.isInteger(b)
+          || a < 0 || b > tp.total || b - a < tp.sectionMinFrames) return false;
+      tp.setMarkA(a, this.ctx.currentTime);
+      this._sectionOp(tp.setMarkB(b, this.ctx.currentTime));
+      return true;
+    }
     // 区間を消す（繰り返しの入・切は変えない）
     clearSection() { this._sectionOp(this.transport.clearSection(this.ctx.currentTime)); }
     // { a, b, valid, repeat, minFrames }（Transport.sectionInfo の写し）
